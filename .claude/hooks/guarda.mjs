@@ -4,7 +4,17 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export const PROTEGIDOS = [/^\.claude\//, /^\.github\//, /^CLAUDE\.md$/, /^packages\/factory-mcp\//, /(^|\/)\.env(\.|$)/, /(^|\/)pnpm-lock\.yaml$/];
+export const PROTEGIDOS = [
+  /(^|\/)\.claude\//i, // agentes, hooks e configurações do Claude Code, em qualquer pasta
+  /^\.github\//i,
+  /(^|\/)CLAUDE(\.local)?\.md$/i, // instruções do Claude Code, em qualquer pasta
+  /^packages\/factory-mcp\//i,
+  /(^|\/)\.mcp\.json$/i, // servidores MCP do projeto
+  /(^|\/)\.npmrc$/i, // registro e scripts do pnpm
+  /(^|\/)pnpm-workspace\.yaml$/i,
+  /(^|\/)pnpm-lock\.yaml$/i,
+  /(^|\/)\.env(\.|$)/i,
+];
 
 export function relativo(caminho, raiz) {
   let p = String(caminho || '').replace(/\\/g, '/');

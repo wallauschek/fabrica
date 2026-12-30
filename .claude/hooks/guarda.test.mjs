@@ -49,3 +49,15 @@ test('git status e diff comuns passam', () => {
   assert.equal(avaliar(bash('git diff apps/landing/src/page.tsx'), raiz), null);
   assert.equal(avaliar(bash('git add apps/landing'), raiz), null);
 });
+
+// Pendência 3 do PR #4: configuração do Claude Code e do pnpm, em qualquer pasta.
+test('configuração do Claude Code e do pnpm é protegida em qualquer pasta', () => {
+  for (const p of ['.mcp.json', 'apps/landing/.mcp.json', '.npmrc', 'apps/landing/.npmrc', 'pnpm-workspace.yaml', 'apps/landing/CLAUDE.md', 'CLAUDE.local.md', 'apps/landing/CLAUDE.local.md', 'apps/landing/.claude/settings.json', 'apps/landing/.CLAUDE/agents/a.md']) {
+    assert.match(avaliar(edit(`/w/fabrica/${p}`), raiz), /Pedro/, p);
+  }
+});
+test('nomes parecidos continuam liberados', () => {
+  for (const p of ['apps/landing/claude-notes.md', 'apps/landing/src/npmrc.ts', 'docs/CLAUDE-guia.md']) {
+    assert.equal(avaliar(edit(`/w/fabrica/${p}`), raiz), null, p);
+  }
+});
