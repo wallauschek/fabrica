@@ -1,0 +1,12 @@
+[
+  {"name": "triagem", "color": "0d7680", "description": "Fábrica: triador organizando a demanda"},
+  {"name": "spec", "color": "0d7680", "description": "Fábrica: especificador escrevendo a spec"},
+  {"name": "aguarda-spec", "color": "990f3d", "description": "Fábrica: spec pronta, esperando /aprovar do Pedro"},
+  {"name": "implementacao", "color": "0d7680", "description": "Fábrica: implementador trabalhando"},
+  {"name": "revisao", "color": "0d7680", "description": "Fábrica: revisor conferindo o diff"},
+  {"name": "verificacao", "color": "0d7680", "description": "Fábrica: CI e evidências"},
+  {"name": "aguarda-entrega", "color": "990f3d", "description": "Fábrica: entrega pronta, esperando aprovação do Pedro no PR"},
+  {"name": "concluida", "color": "1a1817", "description": "Fábrica: entregue"},
+  {"name": "bloqueado", "color": "e8251a", "description": "Fábrica: exceção, precisa do Pedro"},
+  {"name": "agora", "color": "f7e463", "description": "Fábrica: Pedro pediu para rodar fora da janela da madrugada"}
+]
