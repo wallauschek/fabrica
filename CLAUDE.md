@@ -3,14 +3,14 @@
 Regras para qualquer agente que trabalhe neste repositório.
 
 ## O que é
-Monorepo da fábrica de software (pnpm workspaces + Turborepo, Node 20+, TypeScript). Apps em `apps/`, pacotes em `packages/`.
+Monorepo da fábrica de software (pnpm workspaces + Turborepo, Node 26 LTS, TypeScript). Apps em `apps/`, pacotes em `packages/`.
 
 ## Comandos
 - `pnpm install`
 - `pnpm turbo run build`
 - `pnpm turbo run test`
 - `pnpm turbo run lint`
-- `node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs` (testes do orquestrador)
+- `node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs` (testes do orquestrador e das travas)
 
 ## Convenções
 - Código, nomes e commits em inglês. Documentação, specs e ADRs em português.

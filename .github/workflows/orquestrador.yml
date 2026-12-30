@@ -10,6 +10,10 @@ permissions:
   contents: read
   issues: write
 
+# Um run por issue de cada vez. O GitHub guarda só um run pendente por grupo: se chegarem
+# vários eventos enquanto um roda, os do meio são cancelados. O estado trata isso: as labels
+# vêm da API, e cada comentário do Pedro recebe a reação 👀 quando é avaliado, então um
+# comentário sem reação é um evento que se perdeu na fila (ver ADR 0002).
 concurrency:
   group: orquestrador-${{ github.event.issue.number }}
   cancel-in-progress: false
@@ -18,16 +22,19 @@ jobs:
   estado:
     # Regra fixa, sem modelo: roda no runner do GitHub.
     runs-on: ubuntu-latest
-    timeout-minutes: 2
+    timeout-minutes: 3
     outputs:
       run: ${{ steps.decidir.outputs.run }}
       issue: ${{ steps.decidir.outputs.issue }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
+          persist-credentials: false
       - id: decidir
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          FABRICA_AGENTES: ${{ vars.FABRICA_AGENTES }}
         with:
           script: |
             const { run } = require('./.github/scripts/orquestrador.cjs');
@@ -40,7 +47,8 @@ jobs:
     with:
       etapa: triagem
       issue: ${{ needs.estado.outputs.issue }}
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     permissions:
       contents: read
       issues: write
@@ -54,7 +62,46 @@ jobs:
     with:
       etapa: spec
       issue: ${{ needs.estado.outputs.issue }}
-    secrets: inherit
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
     permissions:
       contents: read
       issues: write
+
+  falha:
+    # Avisa na issue quando o estado ou um agente não termina. A issue fica onde um
+    # comentário do Pedro tenta de novo (triagem, spec ou aguarda-spec). Um run cancelado
+    # ainda na fila do concurrency não conta: esse caso é tratado pelas reações no estado.
+    needs: [estado, triagem, spec]
+    if: >-
+      always() && (needs.estado.result == 'failure' || (needs.estado.result == 'success' && (
+        needs.triagem.result == 'failure' || needs.triagem.result == 'cancelled' ||
+        needs.spec.result == 'failure' || needs.spec.result == 'cancelled')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ESTADO: ${{ needs.estado.result }}
+          TRIAGEM: ${{ needs.triagem.result }}
+          SPEC: ${{ needs.spec.result }}
+        with:
+          script: |
+            const { avisoDeFalha } = require('./.github/scripts/fabrica.cjs');
+            const { currentState, labelNames } = require('./.github/scripts/orquestrador.cjs');
+            const ruim = (r) => r === 'failure' || r === 'cancelled';
+            const { ESTADO, TRIAGEM, SPEC } = process.env;
+            const etapa = ruim(SPEC) ? 'spec' : ruim(TRIAGEM) ? 'triagem' : '';
+            const resultado = ruim(SPEC) ? SPEC : ruim(TRIAGEM) ? TRIAGEM : ESTADO;
+            const base = { owner: context.repo.owner, repo: context.repo.repo, issue_number: context.payload.issue.number };
+            const { data: issue } = await github.rest.issues.get(base);
+            const estado = currentState(labelNames(issue.labels));
+            const execucao = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            await github.rest.issues.createComment({ ...base, body: avisoDeFalha({ etapa, resultado, estado, execucao }) });

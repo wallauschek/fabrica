@@ -11,6 +11,9 @@ on:
       issue:
         type: string
         required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
     outputs:
       proxima:
         value: ${{ jobs.aplicar.outputs.proxima }}
@@ -24,20 +27,23 @@ jobs:
       issues: read
     env:
       FABRICA_ETAPA: ${{ inputs.etapa }}
+      FABRICA_WORKSPACE: ${{ github.workspace }}
       FABRICA_ENTRADA: ${{ github.workspace }}/fabrica-entrada.json
       FABRICA_SAIDA_DIR: ${{ github.workspace }}/fabrica-saida
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          node-version: 20
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @fabrica/factory-mcp build
 
       - name: montar entrada
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const fs = require('fs');
@@ -50,7 +56,10 @@ jobs:
               etapa: process.env.FABRICA_ETAPA,
               owner: context.repo.owner,
               issue,
-              comments: comments.map((c) => ({ body: c.body, login: c.user.login, association: c.author_association, isBot: c.user.type === 'Bot' && c.user.login === 'github-actions[bot]' })),
+              comments: comments.map((c) => ({
+                id: c.id, created_at: c.created_at, body: c.body, login: c.user.login, association: c.author_association,
+                isBot: c.user.type === 'Bot' && c.user.login === 'github-actions[bot]',
+              })),
             });
             fs.writeFileSync(process.env.FABRICA_ENTRADA, JSON.stringify(entrada, null, 2));
         env:
@@ -64,10 +73,12 @@ jobs:
           JSON
 
       - name: agente
-        uses: anthropics/claude-code-action@v1
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Leitura só no workspace e fora de .git: regras nativas e o hook .claude/hooks/leitura.mjs.
+          settings: .claude/agentes-leitura.settings.json
           prompt: |
             Você é o agente da etapa "${{ inputs.etapa }}" da fábrica.
             Leia e siga as instruções do arquivo .claude/agents/${{ inputs.etapa == 'triagem' && 'triador' || 'especificador' }}.md.
@@ -82,7 +93,7 @@ jobs:
       - name: validar saída
         run: node packages/factory-mcp/dist/src/cli-validar.js "$FABRICA_ETAPA" "$FABRICA_SAIDA_DIR/$FABRICA_ETAPA.json"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: saida-${{ inputs.etapa }}
           path: fabrica-saida/${{ inputs.etapa }}.json
@@ -98,15 +109,16 @@ jobs:
     outputs:
       proxima: ${{ steps.aplicar.outputs.proxima }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/scripts
-      - uses: actions/download-artifact@v4
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: saida-${{ inputs.etapa }}
           path: fabrica-saida
       - id: aplicar
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ETAPA: ${{ inputs.etapa }}
           ISSUE: ${{ inputs.issue }}
@@ -114,11 +126,15 @@ jobs:
           script: |
             const fs = require('fs');
             const { aplicar } = require('./.github/scripts/fabrica.cjs');
+            const { labelNames, novasLabels } = require('./.github/scripts/orquestrador.cjs');
             const etapa = process.env.ETAPA;
             const saida = JSON.parse(fs.readFileSync(`fabrica-saida/${etapa}.json`, 'utf8'));
             const r = aplicar(etapa, saida);
             const base = { owner: context.repo.owner, repo: context.repo.repo, issue_number: Number(process.env.ISSUE) };
             await github.rest.issues.createComment({ ...base, body: r.comentario });
-            for (const name of r.remove) await github.rest.issues.removeLabel({ ...base, name }).catch((e) => { if (e.status !== 404) throw e; });
-            if (r.add.length) await github.rest.issues.addLabels({ ...base, labels: r.add });
+            // Labels atuais da API e uma gravação só, para não deixar dois estados juntos.
+            const { data: issue } = await github.rest.issues.get(base);
+            const atuais = labelNames(issue.labels);
+            const finais = novasLabels(atuais, r);
+            if (finais.join() !== atuais.join()) await github.rest.issues.setLabels({ ...base, labels: finais });
             core.setOutput('proxima', r.proxima);
