@@ -106,25 +106,17 @@ jobs:
             --disallowedTools WebFetch,WebSearch,Bash(git push:*),Bash(gh:*)
             --max-turns 80
 
-      - name: empacotar a branch
-        env:
-          BRANCH: fabrica/issue-${{ inputs.issue }}
-        run: |
-          set -eu
-          git rev-parse --verify --quiet "refs/heads/$BRANCH" > /dev/null || { echo "o agente não criou a branch $BRANCH"; exit 1; }
-          if [ "$(git rev-list --count "origin/main..refs/heads/$BRANCH")" = "0" ]; then echo "a branch $BRANCH não tem commits novos"; exit 1; fi
-          git bundle create "$RUNNER_TEMP/entrega.bundle" "refs/heads/$BRANCH" ^origin/main
-
       # O artefato do repositório público pode ser baixado por qualquer pessoa logada, então a
-      # varredura vem antes do upload. É uma primeira barreira: o script sai do commit que o job
+      # conferência vem antes do upload, e o pacote leva só um commit com a árvore conferida,
+      # sem o histórico do agente. É uma primeira barreira: o script sai do commit que o job
       # recebeu, mas este runner é o do agente. A conferência que vale é a do job publicar.
-      - name: varrer credenciais antes do upload
+      - name: conferir e empacotar a branch
         env:
           BRANCH: fabrica/issue-${{ inputs.issue }}
         run: |
           set -eu
           git show "$GITHUB_SHA:.github/scripts/publicar.cjs" > "$RUNNER_TEMP/publicar.cjs"
-          GITHUB_OUTPUT=/dev/null node "$RUNNER_TEMP/publicar.cjs" conferir "$RUNNER_TEMP/entrega.bundle" "$BRANCH"
+          node "$RUNNER_TEMP/publicar.cjs" empacotar "$BRANCH" "$RUNNER_TEMP/entrega.bundle"
 
       - id: upload
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

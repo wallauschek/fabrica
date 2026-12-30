@@ -52,40 +52,66 @@ function g(cwd, args, env = ID) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
 }
 
+function escrever(dir, arquivos) {
+  for (const [nome, conteudo] of Object.entries(arquivos)) {
+    const p = path.join(dir, nome);
+    if (conteudo === null) { fs.rmSync(p); continue; }
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, conteudo);
+  }
+}
+
+const SCRIPT = path.join(__dirname, 'publicar.cjs');
+const node = (cwd, args, env = {}) => spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
+
+// Monta o cenário com git de verdade e roda as duas pontas, como no workflow:
+// o agente faz commits num clone; o executar empacota (via 'empacotar') ou um runner adulterado
+// manda o que quiser (via 'direto': um commit único sem conferência, ou 'historico': a branch inteira);
+// o publicar confere o pacote numa cópia limpa da origem e cria o commit da fábrica.
 // commits: [{ arquivos: { caminho: conteúdo (string ou Buffer) ou null para apagar }, mensagem }]
-function publicar(commits) {
+// opcoes.antes({ origem, g }) prepara a origem; opcoes.partida é o commit de onde o agente parte.
+function publicar(commits, { via = 'empacotar', antes, partida } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fabrica-pub-'));
   const origem = path.join(dir, 'origem');
   fs.mkdirSync(origem);
   g(origem, ['init', '-q', '-b', 'main']);
   fs.writeFileSync(path.join(origem, 'README.md'), 'x');
   g(origem, ['add', '.']); g(origem, ['commit', '-q', '-m', 'base']);
+  const ctx = { origem, g };
+  if (antes) antes(ctx);
   const agente = path.join(dir, 'agente');
-  g(dir, ['clone', '-q', origem, agente]);
-  g(agente, ['switch', '-q', '-c', 'fabrica/issue-7']);
+  g(dir, ['clone', '-q', '--no-single-branch', origem, agente]);
+  g(agente, ['switch', '-q', '-c', 'fabrica/issue-7', partida ? partida(ctx) : 'origin/main']);
   for (const c of commits) {
-    for (const [nome, conteudo] of Object.entries(c.arquivos)) {
-      const p = path.join(agente, nome);
-      if (conteudo === null) { fs.rmSync(p); continue; }
-      fs.mkdirSync(path.dirname(p), { recursive: true });
-      fs.writeFileSync(p, conteudo);
-    }
+    escrever(agente, c.arquivos);
     g(agente, ['add', '-A']); g(agente, ['commit', '-q', '-m', c.mensagem || 'Add files']);
   }
   const bundle = path.join(dir, 'entrega.bundle');
-  g(agente, ['bundle', 'create', bundle, 'refs/heads/fabrica/issue-7', '^origin/main']);
+  let pacote = null;
+  if (via === 'empacotar') {
+    pacote = node(agente, ['empacotar', 'fabrica/issue-7', bundle]);
+    if (pacote.status !== 0) return { r: pacote, pacote, outputs: {}, texto: '', publicado: null };
+  } else if (via === 'direto') {
+    const tree = g(agente, ['rev-parse', 'HEAD^{tree}']).trim();
+    const base = g(agente, ['merge-base', 'origin/main', 'HEAD']).trim();
+    const sha = g(agente, ['commit-tree', tree, '-p', base, '-m', 'x']).trim();
+    g(agente, ['update-ref', 'refs/fabrica/pacote', sha]);
+    g(agente, ['bundle', 'create', bundle, 'refs/fabrica/pacote', `^${base}`]);
+  } else {
+    g(agente, ['update-ref', 'refs/fabrica/pacote', 'HEAD']);
+    g(agente, ['bundle', 'create', bundle, 'refs/fabrica/pacote', '^origin/main']);
+  }
   const pub = path.join(dir, 'publicar');
-  g(dir, ['clone', '-q', origem, pub]);
+  g(dir, ['clone', '-q', '--no-single-branch', origem, pub]);
   const saida = path.join(dir, 'saida.txt');
-  const script = path.join(__dirname, 'publicar.cjs');
-  const r = spawnSync(process.execPath, [script, 'conferir', bundle, 'fabrica/issue-7'], { cwd: pub, encoding: 'utf8', env: { ...process.env, GITHUB_OUTPUT: saida } });
+  const r = node(pub, ['conferir', bundle, 'fabrica/issue-7'], { GITHUB_OUTPUT: saida });
   const outputs = {};
   const texto = fs.existsSync(saida) ? fs.readFileSync(saida, 'utf8') : '';
   for (const m of texto.matchAll(/^(\w+)<<(FIM_\w+)\n([\s\S]*?)\n\2$/gm)) outputs[m[1]] = m[3];
   let publicado = null;
   if (r.status === 0) {
     const s2 = path.join(dir, 'saida2.txt');
-    const c = spawnSync(process.execPath, [script, 'commit', outputs.tree, outputs.parent, '7'], { cwd: pub, encoding: 'utf8', env: { ...process.env, ...FABRICA, GITHUB_OUTPUT: s2 } });
+    const c = node(pub, ['commit', outputs.tree, outputs.parent, '7'], { ...FABRICA, GITHUB_OUTPUT: s2 });
     assert.strictEqual(c.status, 0, c.stderr);
     const sha = fs.readFileSync(s2, 'utf8').match(/^sha<<(FIM_\w+)\n([0-9a-f]{40})\n\1$/m)[2];
     publicado = {
@@ -96,7 +122,7 @@ function publicar(commits) {
       arquivos: g(pub, ['ls-tree', '-r', '--name-only', sha]).split('\n').filter(Boolean),
     };
   }
-  return { r, texto, outputs, publicado };
+  return { r, pacote, texto, outputs, publicado, bundle, pub };
 }
 
 test('pacote limpo vira um commit único da fábrica com a árvore conferida', () => {
@@ -174,3 +200,76 @@ test('pacote que mexe num workflow não é publicado', () => {
   assert.strictEqual(r.status, 1);
   assert.match(r.stderr, /\.github\/workflows\/novo\.yml/);
 });
+
+// Pendências do PR #4.
+
+// 1: branch já publicada sobre uma main nova, agente partindo de uma main velha.
+function mainVelhaComBranchPublicada({ origem, g: git }) {
+  escrever(origem, { '.github/workflows/x.yml': 'v1' });
+  git(origem, ['add', '-A']); git(origem, ['commit', '-q', '-m', 'workflow v1']);
+  git(origem, ['tag', 'velha']);
+  escrever(origem, { '.github/workflows/x.yml': 'v2' });
+  git(origem, ['add', '-A']); git(origem, ['commit', '-q', '-m', 'workflow v2']);
+  // A fábrica já publicou a branch em cima da main nova.
+  git(origem, ['switch', '-q', '-c', 'fabrica/issue-7']);
+  escrever(origem, { 'apps/a.txt': '1' });
+  git(origem, ['add', '-A']); git(origem, ['commit', '-q', '-m', 'Implement issue #7']);
+  git(origem, ['switch', '-q', 'main']);
+}
+const daMainVelha = () => 'velha';
+
+for (const via of ['empacotar', 'direto']) {
+  test(`agente que parte de uma main velha não reverte arquivo protegido no PR (${via})`, () => {
+    const { r, publicado } = publicar([{ arquivos: { 'apps/b.txt': '2' } }], { antes: mainVelhaComBranchPublicada, partida: daMainVelha, via });
+    assert.strictEqual(r.status, 1, `deveria recusar; publicou ${publicado && publicado.arquivos}`);
+    assert.match(r.stderr, /\.github\/workflows\/x\.yml/);
+  });
+}
+
+test('na volta de um CI vermelho, o commit novo vai em cima da branch publicada', () => {
+  const { r, publicado, pub, outputs } = publicar([{ arquivos: { 'apps/a.txt': '1', 'apps/b.txt': '2' } }], {
+    antes: mainVelhaComBranchPublicada,
+    partida: () => 'origin/fabrica/issue-7',
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(outputs.parent, g(pub, ['rev-parse', 'origin/fabrica/issue-7']).trim());
+  assert.deepStrictEqual(publicado.arquivos.sort(), ['.github/workflows/x.yml', 'README.md', 'apps/a.txt', 'apps/b.txt']);
+});
+
+// 2: o pacote do executar é um commit único, sem o histórico do agente.
+test('o pacote leva um commit único, sem mensagens nem autor do agente', () => {
+  const { r, bundle, pub } = publicar([
+    { arquivos: { 'apps/a.txt': '1' }, mensagem: 'First agent commit' },
+    { arquivos: { 'apps/b.txt': '2' }, mensagem: 'Second agent commit' },
+  ]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const heads = g(pub, ['bundle', 'list-heads', bundle]).trim().split('\n');
+  assert.strictEqual(heads.length, 1);
+  assert.match(heads[0], / refs\/fabrica\/pacote$/);
+  assert.strictEqual(Number(g(pub, ['rev-list', '--count', 'refs/fabrica/entrega', '^origin/main']).trim()), 1);
+  const log = g(pub, ['log', '--format=%an %ae %B', 'refs/fabrica/entrega', '^origin/main']);
+  assert.ok(!log.includes('agent commit') && !log.includes('agente'), log);
+});
+
+test('a publicação recusa um pacote com o histórico do agente', () => {
+  const { r } = publicar([{ arquivos: { 'apps/a.txt': '1' } }, { arquivos: { 'apps/b.txt': '2' } }], { via: 'historico' });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /traz 2 commits/);
+});
+
+test('a publicação confere de novo um pacote que não passou pela conferência do executar', () => {
+  const { r } = publicar([{ arquivos: { 'apps/x.txt': 'x', '.github/workflows/novo.yml': 'on: push' } }], { via: 'direto' });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /\.github\/workflows\/novo\.yml/);
+});
+
+// 3: os arquivos de configuração do Claude Code e do pnpm, em qualquer pasta.
+for (const caminho of ['.mcp.json', 'apps/landing/.mcp.json', '.npmrc', 'apps/landing/.npmrc', 'pnpm-workspace.yaml', 'apps/landing/CLAUDE.md', 'CLAUDE.local.md', 'apps/landing/CLAUDE.local.md', 'apps/landing/.claude/settings.json', 'apps/landing/.CLAUDE/agents/a.md']) {
+  test(`arquivo de configuração protegido em qualquer pasta: ${caminho}`, () => {
+    for (const via of ['empacotar', 'direto']) {
+      const { r } = publicar([{ arquivos: { [caminho]: 'x', 'apps/ok.txt': 'ok' } }], { via });
+      assert.strictEqual(r.status, 1, `${via}: deveria recusar`);
+      assert.ok(r.stderr.includes(caminho), r.stderr);
+    }
+  });
+}

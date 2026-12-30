@@ -8,7 +8,17 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 
 // Os mesmos caminhos que o hook .claude/hooks/guarda.mjs protege (um teste confere que são iguais).
-const PROTEGIDOS = [/^\.claude\//, /^\.github\//, /^CLAUDE\.md$/, /^packages\/factory-mcp\//, /(^|\/)\.env(\.|$)/, /(^|\/)pnpm-lock\.yaml$/];
+const PROTEGIDOS = [
+  /(^|\/)\.claude\//i, // agentes, hooks e configurações do Claude Code, em qualquer pasta
+  /^\.github\//i,
+  /(^|\/)CLAUDE(\.local)?\.md$/i, // instruções do Claude Code, em qualquer pasta
+  /^packages\/factory-mcp\//i,
+  /(^|\/)\.mcp\.json$/i, // servidores MCP do projeto
+  /(^|\/)\.npmrc$/i, // registro e scripts do pnpm
+  /(^|\/)pnpm-workspace\.yaml$/i,
+  /(^|\/)pnpm-lock\.yaml$/i,
+  /(^|\/)\.env(\.|$)/i,
+];
 
 // Formatos de credenciais que nunca podem sair num PR público.
 const SEGREDOS = [
@@ -106,28 +116,68 @@ function git(args, opcoes = {}) {
 }
 const gitTexto = (args) => git(args, { encoding: 'utf8' }).trim();
 
+// Ref que o pacote leva: um commit único da árvore do agente, sem o histórico dele.
+const PACOTE = 'refs/fabrica/pacote';
+
+function revOuNulo(rev) {
+  try { return gitTexto(['rev-parse', '--verify', '--quiet', rev]); } catch { return null; }
+}
+
+// Confere a árvore de `topo` contra a main e decide em cima de que commit ela vai.
+// O PR mostra a diferença entre a árvore e merge-base(main, parent). Se a branch já foi
+// publicada sobre uma main nova e o agente partiu de uma main velha, merge-base(main, topo)
+// sozinho não vê que um arquivo protegido voltaria à versão antiga. Por isso as duas bases.
+function conferirTopo(topo, branch) {
+  const parent = revOuNulo(`refs/remotes/origin/${branch}^{commit}`) || gitTexto(['merge-base', 'origin/main', topo]);
+  const bases = [...new Set([gitTexto(['merge-base', 'origin/main', topo]), gitTexto(['merge-base', 'origin/main', parent])])];
+  const tree = gitTexto(['rev-parse', '--verify', `${topo}^{tree}`]);
+  const problemas = [];
+  let arquivos = 0;
+  for (const base of bases) {
+    const entradas = lerRawZ(git(['diff-tree', '-r', '-z', '--no-renames', '--no-ext-diff', base, topo]));
+    problemas.push(...conferirArvore(entradas, (sha) => git(['cat-file', 'blob', sha])));
+    arquivos = entradas.length; // a última base é a do PR: merge-base(main, parent)
+  }
+  return { tree, parent, base: bases[bases.length - 1], arquivos, problemas: [...new Set(problemas)] };
+}
+
+function recusar(problemas) {
+  console.error('A branch não foi publicada:');
+  for (const p of problemas) console.error(`- ${p}`);
+  process.exit(1);
+}
+
+// node publicar.cjs empacotar <branch> <arquivo>
+// No job do agente: confere a branch e gera um pacote com um commit único da árvore dela,
+// em cima da base que a publicação vai usar. O histórico do agente não sai do runner.
+function empacotar(branch, arquivo) {
+  if (!BRANCH.test(String(branch || ''))) throw new Error(`branch inválida: ${branch}`);
+  const topo = revOuNulo(`refs/heads/${branch}^{commit}`);
+  if (!topo) recusar([`o agente não criou a branch ${branch}`]);
+  const r = conferirTopo(topo, branch);
+  if (r.problemas.length) recusar(r.problemas);
+  const env = { ...process.env, GIT_AUTHOR_NAME: 'fabrica', GIT_AUTHOR_EMAIL: 'pacote@fabrica.invalid', GIT_COMMITTER_NAME: 'fabrica', GIT_COMMITTER_EMAIL: 'pacote@fabrica.invalid' };
+  const sha = git(['commit-tree', r.tree, '-p', r.parent, '-m', 'Factory package'], { encoding: 'utf8', env }).trim();
+  git(['update-ref', PACOTE, sha]);
+  git(['bundle', 'create', arquivo, PACOTE, `^${r.parent}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  console.log(`pacote de ${branch}: um commit, ${r.arquivos} arquivo(s), nenhum caminho protegido, nenhuma credencial.`);
+}
+
 // node publicar.cjs conferir <bundle> <branch>
-// Lê o pacote numa ref local, confere a árvore final contra a main e escreve tree, base e parent.
+// No job publicar: lê o pacote numa ref local, confere de novo e escreve tree, base, parent e arquivos.
 function conferir(bundle, branch) {
   if (!BRANCH.test(String(branch || ''))) throw new Error(`branch inválida: ${branch}`);
   git(['bundle', 'verify', bundle], { stdio: ['ignore', 'pipe', 'pipe'] });
   const ref = 'refs/fabrica/entrega';
-  git(['fetch', '--no-tags', '--no-recurse-submodules', bundle, `+refs/heads/${branch}:${ref}`], { stdio: ['ignore', 'pipe', 'pipe'] });
+  git(['fetch', '--no-tags', '--no-recurse-submodules', bundle, `+${PACOTE}:${ref}`], { stdio: ['ignore', 'pipe', 'pipe'] });
   const topo = gitTexto(['rev-parse', '--verify', `${ref}^{commit}`]);
-  const base = gitTexto(['merge-base', 'origin/main', topo]);
-  const tree = gitTexto(['rev-parse', '--verify', `${topo}^{tree}`]);
-  const entradas = lerRawZ(git(['diff-tree', '-r', '-z', '--no-renames', '--no-ext-diff', base, topo]));
-  const problemas = conferirArvore(entradas, (sha) => git(['cat-file', 'blob', sha]));
-  if (problemas.length) {
-    console.error('A branch não foi publicada:');
-    for (const p of problemas) console.error(`- ${p}`);
-    process.exit(1);
-  }
-  // Na volta de um CI vermelho, o commit novo vem em cima do que a fábrica já publicou.
-  let parent = base;
-  try { parent = gitTexto(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${branch}^{commit}`]); } catch { parent = base; }
-  escreverOutputs(process.env.GITHUB_OUTPUT, { tree, base, parent, arquivos: entradas.length });
-  console.log(`branch ${branch} conferida: ${entradas.length} arquivo(s), nenhum caminho protegido, nenhuma credencial.`);
+  const r = conferirTopo(topo, branch);
+  const excluir = ['^origin/main', ...(revOuNulo(`refs/remotes/origin/${branch}`) ? [`^refs/remotes/origin/${branch}`] : [])];
+  const novos = Number(gitTexto(['rev-list', '--count', topo, ...excluir]));
+  if (novos !== 1) r.problemas.push(`o pacote traz ${novos} commits; precisa ser um commit único em cima da branch publicada`);
+  if (r.problemas.length) recusar(r.problemas);
+  escreverOutputs(process.env.GITHUB_OUTPUT, { tree: r.tree, base: r.base, parent: r.parent, arquivos: r.arquivos });
+  console.log(`branch ${branch} conferida: ${r.arquivos} arquivo(s), nenhum caminho protegido, nenhuma credencial.`);
 }
 
 // node publicar.cjs commit <tree> <parent> <issue>
@@ -143,7 +193,8 @@ module.exports = { PROTEGIDOS, SEGREDOS, lerRawZ, conferirArvore, textoDoPR, men
 
 if (require.main === module) {
   const [modo, ...args] = process.argv.slice(2);
-  if (modo === 'conferir') conferir(...args);
+  if (modo === 'empacotar') empacotar(...args);
+  else if (modo === 'conferir') conferir(...args);
   else if (modo === 'commit') commit(...args);
-  else { console.error('uso: publicar.cjs conferir <bundle> <branch> | commit <tree> <parent> <issue>'); process.exit(2); }
+  else { console.error('uso: publicar.cjs empacotar <branch> <arquivo> | conferir <bundle> <branch> | commit <tree> <parent> <issue>'); process.exit(2); }
 }

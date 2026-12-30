@@ -116,8 +116,9 @@ test('o agente que implementa não tem credencial de escrita; só a publicação
   assert.match(jobs.publicar, /node \.github\/scripts\/publicar\.cjs/);
   assert.match(jobs.publicar, /ref: main/);
   // O pacote é varrido antes de subir, fica guardado 1 dia e é apagado depois da publicação.
-  const varrer = jobs.executar.indexOf('varrer credenciais antes do upload');
-  assert.ok(varrer > 0 && varrer < jobs.executar.indexOf('upload-artifact@'), 'a varredura não vem antes do upload');
+  const empacotar = jobs.executar.indexOf('publicar.cjs" empacotar');
+  assert.ok(empacotar > 0 && empacotar < jobs.executar.indexOf('upload-artifact@'), 'a conferência não vem antes do upload');
+  assert.ok(!/git bundle create/.test(jobs.executar), 'o executar empacota a branch do agente direto, com histórico');
   assert.match(jobs.executar, /retention-days: 1\n/);
   assert.match(jobs.publicar, /if: always\(\) && needs\.executar\.outputs\.artefato != ''[\s\S]*deleteArtifact/);
   // O push leva o SHA do commit da fábrica, não uma ref que o pacote define.
