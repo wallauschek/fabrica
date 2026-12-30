@@ -26,3 +26,7 @@ jobs:
         run: node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs
       - name: testes dos pacotes
         run: pnpm turbo run test
+      - name: build e checagem de tipos dos apps
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: pnpm turbo run build lint
