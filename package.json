@@ -5,7 +5,7 @@
   "engines": { "node": ">=20" },
   "scripts": {
     "build": "turbo run build",
-    "test": "turbo run test && node --test .github/scripts/orquestrador.test.cjs",
+    "test": "turbo run test && node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs",
     "lint": "turbo run lint"
   },
   "devDependencies": {

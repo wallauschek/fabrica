@@ -10,7 +10,7 @@ Monorepo da fábrica de software (pnpm workspaces + Turborepo, Node 20+, TypeScr
 - `pnpm turbo run build`
 - `pnpm turbo run test`
 - `pnpm turbo run lint`
-- `node --test .github/scripts/orquestrador.test.cjs` (testes do orquestrador)
+- `node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs` (testes do orquestrador)
 
 ## Convenções
 - Código, nomes e commits em inglês. Documentação, specs e ADRs em português.

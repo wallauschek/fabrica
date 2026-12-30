@@ -16,15 +16,45 @@ concurrency:
 
 jobs:
   estado:
-    # Jobs curtos, sem modelo: rodam no runner do GitHub. Os agentes (entrega 2) rodam no runner próprio.
+    # Regra fixa, sem modelo: roda no runner do GitHub.
     runs-on: ubuntu-latest
     timeout-minutes: 2
+    outputs:
+      run: ${{ steps.decidir.outputs.run }}
+      issue: ${{ steps.decidir.outputs.issue }}
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: .github/scripts
-      - uses: actions/github-script@v7
+      - id: decidir
+        uses: actions/github-script@v7
         with:
           script: |
             const { run } = require('./.github/scripts/orquestrador.cjs');
             await run({ github, context, core });
+
+  triagem:
+    needs: estado
+    if: needs.estado.outputs.run == 'triagem' && vars.FABRICA_AGENTES == 'ligado'
+    uses: ./.github/workflows/agente.yml
+    with:
+      etapa: triagem
+      issue: ${{ needs.estado.outputs.issue }}
+    secrets: inherit
+    permissions:
+      contents: read
+      issues: write
+
+  spec:
+    needs: [estado, triagem]
+    if: >-
+      !cancelled() && vars.FABRICA_AGENTES == 'ligado' && needs.triagem.result != 'failure' &&
+      (needs.estado.outputs.run == 'spec' || needs.triagem.outputs.proxima == 'spec')
+    uses: ./.github/workflows/agente.yml
+    with:
+      etapa: spec
+      issue: ${{ needs.estado.outputs.issue }}
+    secrets: inherit
+    permissions:
+      contents: read
+      issues: write

@@ -14,6 +14,7 @@ Qualquer etapa pode ir para `bloqueado`. As etapas `aguarda-*` só avançam com 
 
 - `/aprovar`: aprova a spec e libera a implementação.
 - `/agora`: tira a demanda da fila da madrugada e roda na hora.
+- Qualquer outro comentário seu numa issue em `triagem` responde às perguntas do triador; em `aguarda-spec`, pede um ajuste na spec.
 
 ## Estrutura
 
@@ -28,8 +29,8 @@ docs/setup/  passos que só o Pedro pode fazer
 
 ## Entregas
 
-1. Esqueleto: labels, templates, orquestrador da máquina de estados e proteções. **(esta)**
-2. Triador e especificador, com o MCP da fábrica nas duas primeiras ferramentas.
+1. Esqueleto: labels, templates, orquestrador da máquina de estados e proteções. (concluída)
+2. Triador e especificador, com o MCP da fábrica nas duas primeiras ferramentas. **(esta)**
 3. Implementador, verificador e portões do CI.
 4. Revisor, Danger.js e preview por PR no Coolify.
 5. Cockpit: Telegram no n8n e relatório de segunda.
