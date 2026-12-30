@@ -77,11 +77,11 @@ jobs:
       issue: ${{ needs.estado.outputs.issue }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FABRICA_APP_PRIVATE_KEY: ${{ secrets.FABRICA_APP_PRIVATE_KEY }}
     permissions:
       contents: read
       issues: read
-      pull-requests: read
-      id-token: write
+      actions: read
 
   falha:
     # Avisa na issue quando o estado ou um agente não termina. A issue fica onde um

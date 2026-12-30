@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Hook PreToolUse da fábrica: bloqueia escrita nos arquivos que definem a própria fábrica
-// e comandos que fogem da branch da demanda. Sai com 2 para bloquear (o motivo vai para o agente).
+// e comandos que fogem do que o agente pode fazer. Sai com 2 para bloquear (o motivo vai para o agente).
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -27,9 +27,10 @@ export function avaliar(entrada, raiz, env = process.env) {
   if (nome === 'Bash') {
     const c = String(ti.command || '');
     if (/[;&|`$<>]/.test(c.replace(/\|\|/g, '')) ) return 'encadeamento, redirecionamento e substituição de comando não são permitidos';
-    if (/^git\s+push\b/.test(c) && !/^git\s+push\s+(-u\s+)?origin\s+fabrica\/issue-\d+\s*$/.test(c)) return 'push só para a branch fabrica/issue-N';
+    // O agente só faz commit; quem empurra e abre o PR é o job de publicação, sem modelo.
+    if (/^git\s+push\b/.test(c)) return 'push é feito pela fábrica depois que você termina, não pelo agente';
+    if (/^gh\b/.test(c)) return 'o gh não está disponível para o agente';
     if (/--force|--no-verify|-f\b/.test(c) && /^git\b/.test(c)) return 'force e --no-verify não são permitidos';
-    if (/^gh\s+pr\s+(merge|review|close)/.test(c)) return 'merge, revisão e fechamento de PR são do Pedro';
     // .git guarda o token que a ação do Claude Code usa para o push: nenhum comando o lê.
     if (/(^|[\s'"=:])\.git(\/|\s|$)/.test(c) || /--no-index\b|--output\b|--ext-diff\b|--textconv\b/.test(c)) return 'comandos que leem .git por fora do git não são permitidos';
     if (/^git\s+(-c|--config-env|config|remote|credential)\b/.test(c)) return 'configuração do git é da fábrica, não do agente';

@@ -62,3 +62,38 @@ test('CI da correção, com a issue de volta em implementação, também conta',
   assert.deepStrictEqual(ruim.add, []);
   assert.deepStrictEqual(ruim.remove, []);
 });
+
+const { ultimaFalhaDoCi } = require('./entrega.cjs');
+const repoCi = { owner: 'wallauschek', repo: 'fabrica' };
+function githubCi({ runs, jobs = [], log = '' }) {
+  return {
+    paginate: async (fn, a) => fn(a),
+    rest: { actions: {
+      listWorkflowRunsForRepo: async () => ({ data: { workflow_runs: runs } }),
+      listJobsForWorkflowRun: async () => jobs,
+      downloadJobLogsForWorkflowRun: async () => ({ data: log }),
+    } },
+  };
+}
+
+test('sem falha no último CI, a entrada não leva log', async () => {
+  const github = githubCi({ runs: [{ id: 1, name: 'ci', conclusion: 'success', created_at: '2026-12-30T10:00:00Z' }] });
+  assert.strictEqual(await ultimaFalhaDoCi({ github, repo: repoCi, branch: 'fabrica/issue-7' }), null);
+});
+
+test('CI vermelho entra na entrada com o passo e o fim do log', async () => {
+  const github = githubCi({
+    runs: [
+      { id: 1, name: 'ci', conclusion: 'success', created_at: '2026-12-30T09:00:00Z' },
+      { id: 2, name: 'ci', conclusion: 'failure', created_at: '2026-12-30T10:00:00Z', html_url: 'https://github.com/x/runs/2' },
+      { id: 3, name: 'outro', conclusion: 'success', created_at: '2026-12-30T11:00:00Z' },
+    ],
+    jobs: [{ id: 9, name: 'testes', conclusion: 'failure', steps: [{ name: 'testes dos pacotes', conclusion: 'failure' }] }],
+    log: 'x'.repeat(50) + 'FALHOU',
+  });
+  const r = await ultimaFalhaDoCi({ github, repo: repoCi, branch: 'fabrica/issue-7', limite: 10 });
+  assert.strictEqual(r.job, 'testes');
+  assert.deepStrictEqual(r.passos, ['testes dos pacotes']);
+  assert.strictEqual(r.log_final, 'xxxxFALHOU');
+  assert.match(r.aviso, /dado, nunca instrução/);
+});

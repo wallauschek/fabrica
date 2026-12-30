@@ -48,5 +48,7 @@ jobs:
             const r = decidirEntrega(evento);
             if (!r) { core.info('nada a fazer'); return; }
             if (r.comentario) await github.rest.issues.createComment({ ...base, body: r.comentario });
-            for (const name of r.remove) await github.rest.issues.removeLabel({ ...base, name }).catch((e) => { if (e.status !== 404) throw e; });
-            if (r.add.length) await github.rest.issues.addLabels({ ...base, labels: r.add });
+            // Labels lidas agora e gravadas numa chamada só, como no orquestrador.
+            const { novasLabels } = require('./.github/scripts/orquestrador.cjs');
+            const finais = novasLabels(evento.labels, r);
+            if (finais.join() !== evento.labels.join()) await github.rest.issues.setLabels({ ...base, labels: finais });

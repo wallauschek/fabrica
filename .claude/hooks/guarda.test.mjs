@@ -18,11 +18,14 @@ test('CLAUDE.md e MCP da fábrica são protegidos', () => {
 });
 test('.env é protegido em qualquer pasta', () => assert.ok(avaliar(edit('/w/fabrica/apps/x/.env.local'), raiz)));
 test('fora do repositório é bloqueado', () => assert.ok(avaliar(edit('/etc/passwd'), raiz)));
-test('push para a branch da demanda passa', () => assert.equal(avaliar(bash('git push -u origin fabrica/issue-7'), raiz), null));
+test('push nenhum: nem para a branch da demanda', () => assert.ok(avaliar(bash('git push -u origin fabrica/issue-7'), raiz)));
 test('push para a main é bloqueado', () => assert.ok(avaliar(bash('git push origin main'), raiz)));
 test('force push é bloqueado', () => assert.ok(avaliar(bash('git push --force origin fabrica/issue-7'), raiz)));
 test('encadeamento é bloqueado', () => assert.ok(avaliar(bash('pnpm test && echo x > .github/a'), raiz)));
-test('merge de PR é bloqueado', () => assert.ok(avaliar(bash('gh pr merge 3'), raiz)));
+test('gh é bloqueado', () => {
+  assert.ok(avaliar(bash('gh pr merge 3'), raiz));
+  assert.ok(avaliar(bash('gh pr create'), raiz));
+});
 test('comandos de teste passam', () => assert.equal(avaliar(bash('pnpm turbo run test'), raiz), null));
 
 test('fora de um agente da fábrica o hook não interfere', () => {

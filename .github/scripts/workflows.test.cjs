@@ -57,7 +57,7 @@ test('o agente declara e recebe só o token do Claude Code', () => {
   const orq = fs.readFileSync(path.join(dir, 'orquestrador.yml'), 'utf8');
   const repasses = orq.match(/secrets:\s*\n\s+[A-Z_]+:/g) || [];
   assert.ok(repasses.length >= 2);
-  for (const r of repasses) assert.match(r, /CLAUDE_CODE_OAUTH_TOKEN:$/);
+  for (const r of repasses) assert.match(r, /CLAUDE_CODE_OAUTH_TOKEN:$/); // o primeiro repasse de cada job é o token
 });
 
 test('o agente roda com a guarda de leitura', () => {
@@ -86,6 +86,42 @@ test('o implementador roda com a guarda de leitura, a de escrita e a limpeza do 
   assert.strictEqual(s.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
   const projeto = JSON.parse(fs.readFileSync(path.join(raiz, '.claude', 'settings.json'), 'utf8'));
   assert.strictEqual(projeto.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
+});
+
+// Divide um workflow nos seus jobs: { nome: texto }.
+function jobsDe(texto) {
+  const corpo = texto.slice(texto.indexOf('\njobs:\n') + 7);
+  const out = {};
+  let atual = null;
+  for (const l of corpo.split('\n')) {
+    const m = l.match(/^ {2}([\w-]+):\s*$/);
+    if (m) { atual = m[1]; out[atual] = ''; continue; }
+    if (atual) out[atual] += l + '\n';
+  }
+  return out;
+}
+
+test('o agente que implementa não tem credencial de escrita; só a publicação tem a chave do app', () => {
+  const impl = fs.readFileSync(path.join(dir, 'implementador.yml'), 'utf8');
+  const jobs = jobsDe(impl);
+  assert.deepStrictEqual(Object.keys(jobs), ['executar', 'publicar']);
+  assert.ok(!/id-token:\s*write|contents:\s*write|pull-requests:\s*write/.test(jobs.executar), 'executar pede permissão de escrita');
+  assert.match(jobs.executar, /github_token: \$\{\{ secrets\.GITHUB_TOKEN \}\}/);
+  assert.match(jobs.executar, /Bash\(git push:\*\),Bash\(gh:\*\)/);
+  assert.ok(!jobs.executar.includes('FABRICA_APP'), 'a chave do app aparece no job do agente');
+  assert.match(jobs.publicar, /runs-on: ubuntu-latest/);
+  assert.match(jobs.publicar, /environment: fabrica-publicar/);
+  assert.match(jobs.publicar, /actions\/create-github-app-token@[0-9a-f]{40}/);
+  assert.match(jobs.publicar, /permission-contents: write\n\s+permission-pull-requests: write/);
+  assert.match(jobs.publicar, /node \.github\/scripts\/publicar\.cjs/);
+  assert.match(jobs.publicar, /ref: main/);
+  assert.ok(!/pnpm|npm (install|ci|run)|run: .*\.\/apps/.test(jobs.publicar), 'a publicação roda código do commit');
+  for (const { nome, linhas } of workflows) {
+    if (nome === 'implementador.yml') continue;
+    for (const l of linhas.filter((x) => x.includes('FABRICA_APP_PRIVATE_KEY'))) {
+      assert.match(l.trim(), /^FABRICA_APP_PRIVATE_KEY: \$\{\{ secrets\.FABRICA_APP_PRIVATE_KEY \}\}$/, `${nome} usa a chave do app fora do repasse`);
+    }
+  }
 });
 
 test('Node vem do .nvmrc, na versão LTS', () => {

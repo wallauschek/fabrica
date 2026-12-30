@@ -10,12 +10,12 @@ Monorepo da fábrica de software (pnpm workspaces + Turborepo, Node 26 LTS, Type
 - `pnpm turbo run build`
 - `pnpm turbo run test`
 - `pnpm turbo run lint`
-- `node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/entrega.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs .claude/hooks/guarda.test.mjs` (testes do orquestrador e das travas)
+- `node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/entrega.test.cjs .github/scripts/publicar.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs .claude/hooks/guarda.test.mjs` (testes do orquestrador e das travas)
 
 ## Convenções
 - Código, nomes e commits em inglês. Documentação, specs e ADRs em português.
 - Toda mudança nasce de uma issue com spec aprovada. Leia a spec aprovada, nunca o texto original da issue.
-- Trabalhe só na sua branch (`fabrica/issue-<numero>`). Nunca faça push na `main`.
+- Trabalhe só na sua branch (`fabrica/issue-<numero>`) e só com commits. Push e PR são da fábrica, num job sem modelo.
 - Entregue sempre o artefato da etapa (spec.md, diff, parecer, evidências), não uma conversa.
 
 ## Nunca
