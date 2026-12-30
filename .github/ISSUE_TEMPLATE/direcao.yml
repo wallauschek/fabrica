@@ -1,0 +1,30 @@
+name: Direção
+description: Uma demanda nova para a fábrica
+title: "[direção] "
+body:
+  - type: textarea
+    id: problema
+    attributes:
+      label: Problema
+      description: O que precisa ser resolvido e para quem.
+    validations:
+      required: true
+  - type: textarea
+    id: resultado
+    attributes:
+      label: Resultado esperado
+      description: Como você vai saber que ficou pronto.
+    validations:
+      required: true
+  - type: dropdown
+    id: prioridade
+    attributes:
+      label: Prioridade
+      options: [alta, média, baixa]
+    validations:
+      required: true
+  - type: textarea
+    id: restricoes
+    attributes:
+      label: Restrições
+      description: Prazo, o que não pode mudar, referências.

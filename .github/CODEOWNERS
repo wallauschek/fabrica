@@ -1,0 +1,6 @@
+# O Pedro é dono de tudo. Os arquivos da própria fábrica estão listados à parte para deixar a regra explícita.
+*                       @wallauschek
+/.github/               @wallauschek
+/.claude/               @wallauschek
+/CLAUDE.md              @wallauschek
+/packages/factory-mcp/  @wallauschek

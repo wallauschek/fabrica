@@ -1,0 +1,30 @@
+name: orquestrador
+
+on:
+  issues:
+    types: [opened, closed]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: orquestrador-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  estado:
+    # Jobs curtos, sem modelo: rodam no runner do GitHub. Os agentes (entrega 2) rodam no runner próprio.
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const { run } = require('./.github/scripts/orquestrador.cjs');
+            await run({ github, context, core });
