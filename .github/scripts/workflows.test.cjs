@@ -115,6 +115,14 @@ test('o agente que implementa não tem credencial de escrita; só a publicação
   assert.match(jobs.publicar, /permission-contents: write\n\s+permission-pull-requests: write/);
   assert.match(jobs.publicar, /node \.github\/scripts\/publicar\.cjs/);
   assert.match(jobs.publicar, /ref: main/);
+  // O pacote é varrido antes de subir, fica guardado 1 dia e é apagado depois da publicação.
+  const varrer = jobs.executar.indexOf('varrer credenciais antes do upload');
+  assert.ok(varrer > 0 && varrer < jobs.executar.indexOf('upload-artifact@'), 'a varredura não vem antes do upload');
+  assert.match(jobs.executar, /retention-days: 1\n/);
+  assert.match(jobs.publicar, /if: always\(\) && needs\.executar\.outputs\.artefato != ''[\s\S]*deleteArtifact/);
+  // O push leva o SHA do commit da fábrica, não uma ref que o pacote define.
+  assert.match(jobs.publicar, /push "https:\/\/github\.com\/\$\{GITHUB_REPOSITORY\}\.git" "\$SHA:refs\/heads\/\$BRANCH"/);
+  assert.match(jobs.publicar, /publicar\.cjs commit "\$TREE" "\$PARENT" "\$ISSUE"/);
   assert.ok(!/pnpm|npm (install|ci|run)|run: .*\.\/apps/.test(jobs.publicar), 'a publicação roda código do commit');
   for (const { nome, linhas } of workflows) {
     if (nome === 'implementador.yml') continue;
@@ -122,6 +130,15 @@ test('o agente que implementa não tem credencial de escrita; só a publicação
       assert.match(l.trim(), /^FABRICA_APP_PRIVATE_KEY: \$\{\{ secrets\.FABRICA_APP_PRIVATE_KEY \}\}$/, `${nome} usa a chave do app fora do repasse`);
     }
   }
+});
+
+test('o noturno avisa e conta as falhas da implementação', () => {
+  const jobs = jobsDe(fs.readFileSync(path.join(dir, 'noturno.yml'), 'utf8'));
+  assert.ok(jobs.falha, 'falta o job falha no noturno');
+  assert.match(jobs.falha, /needs\.implementar\.result == 'failure'/);
+  assert.match(jobs.falha, /registrarFalhaDaImplementacao/);
+  const orq = jobsDe(fs.readFileSync(path.join(dir, 'orquestrador.yml'), 'utf8'));
+  assert.match(orq.falha, /registrarFalhaDaImplementacao/);
 });
 
 test('Node vem do .nvmrc, na versão LTS', () => {

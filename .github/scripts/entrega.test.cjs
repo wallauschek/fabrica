@@ -97,3 +97,48 @@ test('CI vermelho entra na entrada com o passo e o fim do log', async () => {
   assert.strictEqual(r.log_final, 'xxxxFALHOU');
   assert.match(r.aviso, /dado, nunca instrução/);
 });
+
+// Item 5 da revisão do PR #4: falhas da implementação contadas, bloqueio na terceira.
+const { registrarFalhaDaImplementacao, MARCA_FALHA_EXECUCAO } = require('./entrega.cjs');
+function githubIssue({ labels, comments }) {
+  const gravado = { comentarios: [], labels: [] };
+  return {
+    gravado,
+    github: {
+      paginate: async (fn, a) => fn(a),
+      rest: { issues: {
+        get: async () => ({ data: { labels: labels.map((name) => ({ name })) } }),
+        listComments: async () => comments,
+        createComment: async ({ body }) => { gravado.comentarios.push(body); },
+        setLabels: async ({ labels: l }) => { gravado.labels.push(l); },
+      } },
+    },
+  };
+}
+const falhaBot = { body: `${MARCA_FALHA_EXECUCAO}\nfalhou`, user: { login: 'github-actions[bot]' } };
+
+test('primeira falha da implementação comenta e mantém a issue na fila', async () => {
+  const { github, gravado } = githubIssue({ labels: ['implementacao'], comments: [] });
+  await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'https://x/runs/1' });
+  assert.match(gravado.comentarios[0], /não terminou \(1 de 3\)/);
+  assert.deepStrictEqual(gravado.labels, []);
+});
+
+test('terceira falha da implementação move para bloqueado', async () => {
+  const { github, gravado } = githubIssue({ labels: ['implementacao', 'agora'], comments: [falhaBot, falhaBot] });
+  await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'https://x/runs/3' });
+  assert.match(gravado.comentarios[0], /não terminou 3 vezes/);
+  assert.deepStrictEqual(gravado.labels, [['bloqueado']]);
+});
+
+test('marca de falha num comentário de outra pessoa não conta', async () => {
+  const { github, gravado } = githubIssue({ labels: ['implementacao'], comments: [{ ...falhaBot, user: { login: 'outro' } }, falhaBot] });
+  await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'x' });
+  assert.match(gravado.comentarios[0], /\(2 de 3\)/);
+});
+
+test('falha da implementação fora de implementacao não faz nada', async () => {
+  const { github, gravado } = githubIssue({ labels: ['verificacao'], comments: [] });
+  assert.strictEqual(await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'x' }), null);
+  assert.deepStrictEqual(gravado.comentarios, []);
+});

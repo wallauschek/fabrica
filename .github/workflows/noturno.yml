@@ -47,4 +47,30 @@ jobs:
     permissions:
       contents: read
       issues: read
-      actions: read
+      actions: write
+
+  falha:
+    # Sem este aviso, a issue mais antiga voltaria a cada janela e travaria a fila.
+    needs: [escolher, implementar]
+    if: >-
+      always() && needs.escolher.result == 'success' && needs.escolher.outputs.issue != '' &&
+      (needs.implementar.result == 'failure' || needs.implementar.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE: ${{ needs.escolher.outputs.issue }}
+        with:
+          script: |
+            const { registrarFalhaDaImplementacao } = require('./.github/scripts/entrega.cjs');
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const execucao = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
+            await registrarFalhaDaImplementacao({ github, repo, issue: process.env.ISSUE, execucao });

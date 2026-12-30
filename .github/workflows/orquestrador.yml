@@ -81,7 +81,7 @@ jobs:
     permissions:
       contents: read
       issues: read
-      actions: read
+      actions: write
 
   falha:
     # Avisa na issue quando o estado ou um agente não termina. A issue fica onde um
@@ -118,6 +118,13 @@ jobs:
             const etapas = [['implementacao', IMPLEMENTACAO], ['spec', SPEC], ['triagem', TRIAGEM]];
             const [etapa, resultado] = etapas.find(([, r]) => ruim(r)) || ['', ESTADO];
             const base = { owner: context.repo.owner, repo: context.repo.repo, issue_number: context.payload.issue.number };
+            if (etapa === 'implementacao') {
+              // Conta as falhas como o noturno: na terceira, a issue vai para bloqueado.
+              const { registrarFalhaDaImplementacao } = require('./.github/scripts/entrega.cjs');
+              const execucao = `${context.serverUrl}/${base.owner}/${base.repo}/actions/runs/${context.runId}`;
+              await registrarFalhaDaImplementacao({ github, repo: { owner: base.owner, repo: base.repo }, issue: base.issue_number, execucao });
+              return;
+            }
             const { data: issue } = await github.rest.issues.get(base);
             const estado = currentState(labelNames(issue.labels));
             const execucao = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;

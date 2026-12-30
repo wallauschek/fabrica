@@ -4,14 +4,51 @@
 const BRANCH = /^fabrica\/issue-(\d+)$/;
 const MAX_FALHAS = 3;
 const MARCA_FALHA = '<!-- fabrica:falha-ci -->';
+// Falha da própria implementação (agente ou publicação), contada à parte das falhas de CI.
+const MARCA_FALHA_EXECUCAO = '<!-- fabrica:falha-execucao -->';
 
 function issueDoBranch(ref) {
   const m = BRANCH.exec(String(ref || ''));
   return m ? Number(m[1]) : null;
 }
 
-function contarFalhas(comentarios) {
-  return comentarios.filter((c) => c.isBot && String(c.body).includes(MARCA_FALHA)).length;
+function contarFalhas(comentarios, marca = MARCA_FALHA) {
+  return comentarios.filter((c) => c.isBot && String(c.body).includes(marca)).length;
+}
+
+// A implementação (agente ou publicação) não terminou. Sem limite, a issue mais antiga
+// voltaria a cada janela da madrugada e travaria a fila; na terceira falha ela vai para bloqueado.
+function decidirFalhaDaImplementacao({ labels, falhasAnteriores, execucao }) {
+  if (!labels.includes('implementacao')) return null;
+  const n = falhasAnteriores + 1;
+  if (n >= MAX_FALHAS) {
+    return {
+      add: ['bloqueado'], remove: ['implementacao', 'agora'].filter((l) => labels.includes(l)),
+      comentario: `${MARCA_FALHA_EXECUCAO}\n### Exceção\nA implementação não terminou ${n} vezes. A última execução: ${execucao}\n\nA demanda parou para não travar a fila e precisa de você. Para tentar de novo, tire \`bloqueado\` e ponha \`implementacao\`.`,
+    };
+  }
+  return {
+    add: [], remove: [],
+    comentario: `${MARCA_FALHA_EXECUCAO}\n### A implementação não terminou (${n} de ${MAX_FALHAS})\nExecução: ${execucao}\n\nEla volta na próxima janela da madrugada. Comente \`/agora\` para tentar já.`,
+  };
+}
+
+// Usado pelo noturno e pelo orquestrador quando o job do implementador falha.
+async function registrarFalhaDaImplementacao({ github, repo, issue, execucao }) {
+  const { novasLabels, labelNames } = require('./orquestrador.cjs');
+  const base = { ...repo, issue_number: Number(issue) };
+  const { data } = await github.rest.issues.get(base);
+  const comments = await github.paginate(github.rest.issues.listComments, { ...base, per_page: 100 });
+  const labels = labelNames(data.labels);
+  const r = decidirFalhaDaImplementacao({
+    labels, execucao,
+    falhasAnteriores: contarFalhas(comments.map((c) => ({ body: c.body, isBot: c.user.login === 'github-actions[bot]' })), MARCA_FALHA_EXECUCAO),
+  });
+  if (!r) return null;
+  await github.rest.issues.createComment({ ...base, body: r.comentario });
+  const finais = novasLabels(labels, r);
+  if (finais.join() !== labels.join()) await github.rest.issues.setLabels({ ...base, labels: finais });
+  return r;
 }
 
 // evento: { tipo: 'pr-aberto' | 'ci', conclusao, labels, falhasAnteriores, runUrl }
@@ -85,4 +122,4 @@ async function ultimaFalhaDoCi({ github, repo, branch, limite = 12000 }) {
   }
 }
 
-module.exports = { issueDoBranch, contarFalhas, decidirEntrega, escolherDaFila, ultimaFalhaDoCi, MAX_FALHAS, MARCA_FALHA };
+module.exports = { issueDoBranch, contarFalhas, decidirEntrega, decidirFalhaDaImplementacao, registrarFalhaDaImplementacao, escolherDaFila, ultimaFalhaDoCi, MAX_FALHAS, MARCA_FALHA, MARCA_FALHA_EXECUCAO };
