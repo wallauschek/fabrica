@@ -37,9 +37,27 @@ test('/aprovar no meio do texto não conta', () => {
   assert.strictEqual(parseCommand('pode /aprovar'), null);
 });
 
-test('/agora antecipa só nas etapas pesadas', () => {
-  assert.deepStrictEqual(decide({ ...base, kind: 'comment', body: '/agora', labels: ['implementacao'] }).add, ['agora']);
+test('/agora antecipa a implementação e dispara na hora', () => {
+  const r = decide({ ...base, kind: 'comment', body: '/agora', labels: ['implementacao'] });
+  assert.deepStrictEqual(r.add, ['agora']);
+  assert.strictEqual(r.run, 'implementacao');
   assert.ok(semEfeito(decide({ ...base, kind: 'comment', body: '/agora', labels: ['spec'] })));
+});
+
+test('/agora repetido não duplica a label mas dispara de novo', () => {
+  const r = decide({ ...base, kind: 'comment', body: '/agora', labels: ['implementacao', 'agora'] });
+  assert.deepStrictEqual(r.add, []);
+  assert.strictEqual(r.run, 'implementacao');
+});
+
+test('/agora com agentes desligados marca a label mas não roda', () => {
+  const r = decide({ ...base, agentes: false, kind: 'comment', body: '/agora', labels: ['implementacao'] });
+  assert.deepStrictEqual(r.add, ['agora']);
+  assert.strictEqual(r.run, '');
+});
+
+test('/aprovar não dispara o implementador: ele entra na fila da madrugada', () => {
+  assert.strictEqual(decide({ ...base, kind: 'comment', body: '/aprovar', labels: ['aguarda-spec'] }).run, '');
 });
 
 test('comando em PR é ignorado', () => {

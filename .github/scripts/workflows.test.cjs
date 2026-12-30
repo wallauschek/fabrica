@@ -75,6 +75,19 @@ test('o agente roda com a guarda de leitura', () => {
   assert.match(hook.hooks[0].command, /\.claude\/hooks\/leitura\.mjs/);
 });
 
+test('o implementador roda com a guarda de leitura, a de escrita e a limpeza do ambiente', () => {
+  const impl = fs.readFileSync(path.join(dir, 'implementador.yml'), 'utf8');
+  assert.match(impl, /settings: \.claude\/implementador\.settings\.json/);
+  assert.match(impl, /CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"/);
+  assert.match(impl, /FABRICA_WORKSPACE: \$\{\{ github\.workspace \}\}/);
+  const s = JSON.parse(fs.readFileSync(path.join(raiz, '.claude', 'implementador.settings.json'), 'utf8'));
+  assert.strictEqual(s.permissions.blockReadsOutsideWorkingDirectories, true);
+  assert.ok(s.permissions.deny.includes('Read(./.git/**)'));
+  assert.strictEqual(s.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
+  const projeto = JSON.parse(fs.readFileSync(path.join(raiz, '.claude', 'settings.json'), 'utf8'));
+  assert.strictEqual(projeto.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
+});
+
 test('Node vem do .nvmrc, na versão LTS', () => {
   assert.strictEqual(fs.readFileSync(path.join(raiz, '.nvmrc'), 'utf8').trim(), '26');
   for (const { nome, linhas } of workflows) {
