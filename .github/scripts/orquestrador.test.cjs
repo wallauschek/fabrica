@@ -54,3 +54,28 @@ test('fechar como concluída limpa os estados', () => {
 test('dois estados ao mesmo tempo é conflito', () => {
   assert.strictEqual(currentState(['spec', 'revisao']), 'conflito');
 });
+
+test('issue nova dispara o triador', () => {
+  assert.strictEqual(decide({ ...base, kind: 'opened' }).run, 'triagem');
+});
+
+test('resposta do Pedro na triagem refaz a triagem', () => {
+  const r = decide({ ...base, kind: 'comment', body: 'o público são pequenas empresas', labels: ['triagem'] });
+  assert.strictEqual(r.run, 'triagem');
+  assert.deepStrictEqual(r.add, []);
+});
+
+test('ajuste do Pedro na spec volta para o especificador', () => {
+  const r = decide({ ...base, kind: 'comment', body: 'troque o título', labels: ['aguarda-spec'] });
+  assert.strictEqual(r.run, 'spec');
+  assert.deepStrictEqual(r.add, ['spec']);
+  assert.deepStrictEqual(r.remove, ['aguarda-spec']);
+});
+
+test('comentário comum de outra pessoa não dispara nada', () => {
+  assert.strictEqual(decide({ ...base, kind: 'comment', body: 'oi', labels: ['triagem'], actor: 'x', association: 'NONE' }), null);
+});
+
+test('comentário comum em outras etapas não dispara nada', () => {
+  assert.strictEqual(decide({ ...base, kind: 'comment', body: 'ok', labels: ['implementacao'] }), null);
+});

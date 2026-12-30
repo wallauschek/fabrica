@@ -1,0 +1,124 @@
+name: agente
+
+# Roda um agente da fábrica numa etapa. O agente só lê e devolve uma saída validada.
+# Quem grava na issue é o job aplicar, que não tem modelo nenhum.
+on:
+  workflow_call:
+    inputs:
+      etapa:
+        type: string
+        required: true
+      issue:
+        type: string
+        required: true
+    outputs:
+      proxima:
+        value: ${{ jobs.aplicar.outputs.proxima }}
+
+jobs:
+  executar:
+    runs-on: [self-hosted, fabrica]
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+    env:
+      FABRICA_ETAPA: ${{ inputs.etapa }}
+      FABRICA_ENTRADA: ${{ github.workspace }}/fabrica-entrada.json
+      FABRICA_SAIDA_DIR: ${{ github.workspace }}/fabrica-saida
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @fabrica/factory-mcp build
+
+      - name: montar entrada
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const { montarEntrada } = require('./.github/scripts/fabrica.cjs');
+            const base = { owner: context.repo.owner, repo: context.repo.repo };
+            const number = Number(process.env.ISSUE);
+            const { data: issue } = await github.rest.issues.get({ ...base, issue_number: number });
+            const comments = await github.paginate(github.rest.issues.listComments, { ...base, issue_number: number, per_page: 100 });
+            const entrada = montarEntrada({
+              etapa: process.env.FABRICA_ETAPA,
+              owner: context.repo.owner,
+              issue,
+              comments: comments.map((c) => ({ body: c.body, login: c.user.login, association: c.author_association, isBot: c.user.type === 'Bot' && c.user.login === 'github-actions[bot]' })),
+            });
+            fs.writeFileSync(process.env.FABRICA_ENTRADA, JSON.stringify(entrada, null, 2));
+        env:
+          ISSUE: ${{ inputs.issue }}
+
+      - name: configurar MCP da fábrica
+        run: |
+          cat > fabrica-mcp.json <<JSON
+          {"mcpServers":{"fabrica":{"command":"node","args":["${{ github.workspace }}/packages/factory-mcp/dist/src/server.js"],
+          "env":{"FABRICA_ETAPA":"${FABRICA_ETAPA}","FABRICA_ENTRADA":"${FABRICA_ENTRADA}","FABRICA_SAIDA_DIR":"${FABRICA_SAIDA_DIR}"}}}}
+          JSON
+
+      - name: agente
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: |
+            Você é o agente da etapa "${{ inputs.etapa }}" da fábrica.
+            Leia e siga as instruções do arquivo .claude/agents/${{ inputs.etapa == 'triagem' && 'triador' || 'especificador' }}.md.
+            Leia a demanda com a ferramenta mcp__fabrica__ler_demanda e entregue com mcp__fabrica__devolver_saida usando etapa "${{ inputs.etapa }}".
+            Se a entrega for recusada, corrija os campos apontados e entregue de novo. Termine assim que ela for aceita.
+          claude_args: |
+            --mcp-config fabrica-mcp.json
+            --allowedTools Read,Glob,Grep,mcp__fabrica__ler_demanda,mcp__fabrica__devolver_saida
+            --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch
+            --max-turns 20
+
+      - name: validar saída
+        run: node packages/factory-mcp/dist/src/cli-validar.js "$FABRICA_ETAPA" "$FABRICA_SAIDA_DIR/$FABRICA_ETAPA.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saida-${{ inputs.etapa }}
+          path: fabrica-saida/${{ inputs.etapa }}.json
+          retention-days: 30
+
+  aplicar:
+    needs: executar
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    outputs:
+      proxima: ${{ steps.aplicar.outputs.proxima }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@v4
+        with:
+          name: saida-${{ inputs.etapa }}
+          path: fabrica-saida
+      - id: aplicar
+        uses: actions/github-script@v7
+        env:
+          ETAPA: ${{ inputs.etapa }}
+          ISSUE: ${{ inputs.issue }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { aplicar } = require('./.github/scripts/fabrica.cjs');
+            const etapa = process.env.ETAPA;
+            const saida = JSON.parse(fs.readFileSync(`fabrica-saida/${etapa}.json`, 'utf8'));
+            const r = aplicar(etapa, saida);
+            const base = { owner: context.repo.owner, repo: context.repo.repo, issue_number: Number(process.env.ISSUE) };
+            await github.rest.issues.createComment({ ...base, body: r.comentario });
+            for (const name of r.remove) await github.rest.issues.removeLabel({ ...base, name }).catch((e) => { if (e.status !== 404) throw e; });
+            if (r.add.length) await github.rest.issues.addLabels({ ...base, labels: r.add });
+            core.setOutput('proxima', r.proxima);
