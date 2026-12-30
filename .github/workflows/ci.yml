@@ -23,6 +23,6 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: testes do orquestrador e das travas
-        run: node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs
+        run: node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/entrega.test.cjs .github/scripts/publicar.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs .claude/hooks/guarda.test.mjs
       - name: testes dos pacotes
         run: pnpm turbo run test

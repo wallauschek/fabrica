@@ -28,8 +28,18 @@ Estes passos mexem em segredos e na segurança da conta, por isso ficam com voc�
 
 7. **Testar a guarda de leitura.** Com o segredo do passo 5 criado, abra Actions → teste-leitura → Run workflow. O agente tenta ler um arquivo do repositório, um atalho para fora, um arquivo no temp do runner, um arquivo oculto na sua home, um arquivo dentro de `.git` e `/proc/version`. O passo "conferir" precisa ficar verde, com seis linhas `ok`. Se ele disser "teste inconclusivo", o agente não chegou a ler nem o arquivo de dentro; rode de novo antes de seguir. Esse teste gasta uma conversa curta da assinatura.
 
-8. **Ligar os agentes.** Depois dos passos 5 a 7, em Settings → Secrets and variables → Actions → Variables, crie a variável `FABRICA_AGENTES` com o valor `ligado`. Sem ela, o orquestrador só aplica `/aprovar`, `/agora` e o fechamento da issue: comentários comuns não trocam label e nenhum agente roda, então nada fica preso esperando um runner.
+8. **App da fábrica para publicar o código.** O implementador só faz commit. Quem empurra a branch e abre o PR é um job sem modelo, com o token de um GitHub App só da fábrica. Assim o PR sai em nome do app, a sua aprovação conta e o CI dispara, e a opção "Allow GitHub Actions to create and approve pull requests" continua desligada.
+   - Em github.com/settings/apps/new, crie o app. Nome: um que ainda não exista no GitHub, por exemplo `fabrica-wallauschek`. Homepage URL: o endereço do repositório. Webhook: desmarque "Active".
+   - Permissões de repositório: Contents em "Read and write" e Pull requests em "Read and write". Metadata fica em leitura sozinha. Nenhuma outra.
+   - Em "Where can this GitHub App be installed?", escolha "Only on this account" e crie.
+   - Na página do app, anote o Client ID. Em "Private keys", gere uma chave: o navegador baixa um arquivo `.pem`.
+   - Em "Install App", instale na sua conta escolhendo "Only select repositories" e só o `fabrica`.
+   - No repositório, em Settings → Environments → New environment, crie `fabrica-publicar`. Em "Deployment branches and tags", escolha "Selected branches and tags" e só `main`. Não ponha revisor obrigatório, senão a fila da madrugada para esperando você.
+   - Nesse ambiente, crie o segredo `FABRICA_APP_PRIVATE_KEY` com o conteúdo inteiro do `.pem`, e a variável `FABRICA_APP_CLIENT_ID` com o Client ID. Não crie esses dois como segredo ou variável do repositório: só o ambiente garante que a chave chega apenas ao job de publicação, num runner do GitHub, e nunca ao runner da VPS.
+   - Apague o `.pem` do computador depois de salvar o segredo. Se perder, gere outra chave na página do app.
+
+9. **Ligar os agentes.** Depois dos passos 5 a 8, em Settings → Secrets and variables → Actions → Variables, crie a variável `FABRICA_AGENTES` com o valor `ligado`. Sem ela, o orquestrador só aplica `/aprovar`, `/agora` e o fechamento da issue: comentários comuns não trocam label e nenhum agente roda, então nada fica preso esperando um runner.
 
 ## Entrega 5
 
-9. **Bot do Telegram.** Crie o bot com o @BotFather e guarde o token como credencial no n8n.
+10. **Bot do Telegram.** Crie o bot com o @BotFather e guarde o token como credencial no n8n.

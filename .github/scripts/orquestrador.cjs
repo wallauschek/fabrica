@@ -131,8 +131,9 @@ function decide(event) {
         aviso: '### Fila do orquestrador\nNão aprovei: a spec está sendo refeita, ou a última tentativa não terminou. Espere a nova spec para aprovar, ou comente qualquer coisa para tentar de novo.',
       });
     }
-    if (cmd === 'now' && ['implementacao', 'revisao', 'verificacao'].includes(state) && !labels.includes('agora')) {
-      return comAviso({ add: ['agora'], remove: [], run: '', note: 'antecipada' });
+    // /agora só antecipa a implementação; as outras etapas pesadas seguem o fluxo delas.
+    if (cmd === 'now' && state === 'implementacao') {
+      return comAviso({ add: labels.includes('agora') ? [] : ['agora'], remove: [], run: agentes ? 'implementacao' : '', note: agentes ? 'antecipada' : 'antecipada, agentes desligados' });
     }
     return comAviso(nada);
   }

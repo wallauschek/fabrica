@@ -1,0 +1,54 @@
+name: entrega
+
+# Liga o PR da fábrica e o resultado do CI à issue. Sem modelo.
+on:
+  pull_request:
+    types: [opened, reopened]
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  etapa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { issueDoBranch, contarFalhas, decidirEntrega } = require('./.github/scripts/entrega.cjs');
+            const p = context.payload;
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            let ref, evento;
+            if (context.eventName === 'pull_request') {
+              if (p.pull_request.head.repo.full_name !== `${repo.owner}/${repo.repo}`) return; // fork não entra
+              ref = p.pull_request.head.ref;
+              evento = { tipo: 'pr-aberto' };
+            } else {
+              const run = p.workflow_run;
+              if (run.event !== 'pull_request' || run.head_repository.full_name !== `${repo.owner}/${repo.repo}`) return;
+              ref = run.head_branch;
+              evento = { tipo: 'ci', conclusao: run.conclusion, runUrl: run.html_url };
+            }
+            const number = issueDoBranch(ref);
+            if (!number) { core.info('PR fora da fábrica'); return; }
+            const base = { ...repo, issue_number: number };
+            const { data: issue } = await github.rest.issues.get(base);
+            const comments = await github.paginate(github.rest.issues.listComments, { ...base, per_page: 100 });
+            evento.labels = issue.labels.map((l) => l.name);
+            evento.falhasAnteriores = contarFalhas(comments.map((c) => ({ body: c.body, isBot: c.user.login === 'github-actions[bot]' })));
+            const r = decidirEntrega(evento);
+            if (!r) { core.info('nada a fazer'); return; }
+            if (r.comentario) await github.rest.issues.createComment({ ...base, body: r.comentario });
+            // Labels lidas agora e gravadas numa chamada só, como no orquestrador.
+            const { novasLabels } = require('./.github/scripts/orquestrador.cjs');
+            const finais = novasLabels(evento.labels, r);
+            if (finais.join() !== evento.labels.join()) await github.rest.issues.setLabels({ ...base, labels: finais });

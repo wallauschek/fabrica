@@ -152,9 +152,12 @@ function avisoDeFalha({ etapa, resultado, estado, execucao }) {
   const oque = etapa ? `A etapa ${etapa} não terminou` : 'O orquestrador não terminou de processar o evento';
   const como = resultado === 'cancelled' ? ' (a execução foi cancelada)' : '';
   const onde = estado ? `A issue continua em \`${estado}\`. ` : '';
+  const tentar = etapa === 'implementacao'
+    ? 'Comente `/agora` para tentar de novo, ou ela volta na próxima janela da madrugada.'
+    : 'Comente qualquer coisa aqui para tentar de novo.';
   return [
     '### A fábrica parou nesta issue',
-    `${oque}${como}. ${onde}Comente qualquer coisa aqui para tentar de novo.`,
+    `${oque}${como}. ${onde}${tentar}`,
     '',
     `Detalhes na execução: ${execucao}`,
   ].join('\n');

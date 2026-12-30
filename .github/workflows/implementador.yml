@@ -1,0 +1,235 @@
+name: implementador
+
+# Implementa uma spec aprovada numa branch fabrica/issue-N e abre o PR, em dois jobs:
+# - executar: o agente, no runner próprio, só faz commit. Ele não tem credencial de escrita.
+# - publicar: sem modelo, num runner do GitHub. Confere o pacote do agente, sem executar nada dele,
+#   e faz o push e o PR com o app da fábrica, para que a aprovação do Pedro conte e o CI dispare.
+on:
+  workflow_call:
+    inputs:
+      issue:
+        type: string
+        required: true
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN:
+        required: true
+      # Guardada só como segredo do ambiente fabrica-publicar, nunca do repositório: quem chama
+      # repassa o nome, mas o valor só existe no job publicar, que usa esse ambiente.
+      FABRICA_APP_PRIVATE_KEY:
+        required: false
+
+concurrency:
+  group: fabrica-implementacao
+  cancel-in-progress: false
+
+jobs:
+  executar:
+    runs-on: [self-hosted, fabrica]
+    timeout-minutes: 45
+    outputs:
+      artefato: ${{ steps.upload.outputs.artifact-id }}
+    permissions:
+      contents: read
+      issues: read
+      actions: read
+    env:
+      FABRICA_ETAPA: implementacao
+      FABRICA_WORKSPACE: ${{ github.workspace }}
+      FABRICA_ENTRADA: ${{ github.workspace }}/fabrica-entrada.json
+      FABRICA_SAIDA_DIR: ${{ github.workspace }}/fabrica-saida
+      ISSUE: ${{ inputs.issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @fabrica/factory-mcp build
+
+      - name: montar entrada
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const fs = require('fs');
+            const { montarEntrada } = require('./.github/scripts/fabrica.cjs');
+            const { ultimaFalhaDoCi } = require('./.github/scripts/entrega.cjs');
+            const base = { owner: context.repo.owner, repo: context.repo.repo };
+            const number = Number(process.env.ISSUE);
+            const { data: issue } = await github.rest.issues.get({ ...base, issue_number: number });
+            if (!issue.labels.some((l) => l.name === 'implementacao')) { core.setFailed('a issue não está em implementacao'); return; }
+            const comments = await github.paginate(github.rest.issues.listComments, { ...base, issue_number: number, per_page: 100 });
+            const entrada = montarEntrada({
+              etapa: 'implementacao',
+              owner: context.repo.owner,
+              issue,
+              comments: comments.map((c) => ({
+                id: c.id, created_at: c.created_at, body: c.body, login: c.user.login, association: c.author_association,
+                isBot: c.user.type === 'Bot' && c.user.login === 'github-actions[bot]',
+              })),
+            });
+            if (!entrada.anteriores.spec) { core.setFailed('não há spec aprovada nesta issue'); return; }
+            // Na volta de um CI vermelho, o agente não tem gh: a falha vem na entrada, como dado.
+            entrada.ci_falhou = await ultimaFalhaDoCi({ github, repo: base, branch: `fabrica/issue-${number}` });
+            fs.writeFileSync(process.env.FABRICA_ENTRADA, JSON.stringify(entrada, null, 2));
+
+      - name: configurar MCP da fábrica
+        run: |
+          cat > fabrica-mcp.json <<JSON
+          {"mcpServers":{"fabrica":{"command":"node","args":["${{ github.workspace }}/packages/factory-mcp/dist/src/server.js"],
+          "env":{"FABRICA_ETAPA":"${FABRICA_ETAPA}","FABRICA_ENTRADA":"${FABRICA_ENTRADA}","FABRICA_SAIDA_DIR":"${FABRICA_SAIDA_DIR}"}}}}
+          JSON
+
+      - name: implementador
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        env:
+          # Tira credenciais do ambiente dos comandos que o agente roda e isola o /proc deles.
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Token do próprio job, só de leitura: o agente não consegue empurrar nada.
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          # Leitura só no workspace e fora de .git; a guarda de escrita e de comandos vem de .claude/settings.json.
+          settings: .claude/implementador.settings.json
+          prompt: |
+            Você é o implementador da fábrica, trabalhando na issue #${{ inputs.issue }}.
+            Leia e siga as instruções do arquivo .claude/agents/implementador.md.
+            Leia a demanda com mcp__fabrica__ler_demanda. Implemente só a spec aprovada que está em anteriores.spec.
+            Faça commits na branch fabrica/issue-${{ inputs.issue }}. Não faça push nem abra PR: a fábrica publica depois.
+          claude_args: |
+            --mcp-config fabrica-mcp.json
+            --allowedTools Read,Edit,Write,Glob,Grep,mcp__fabrica__ler_demanda,Bash(pnpm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*)
+            --disallowedTools WebFetch,WebSearch,Bash(git push:*),Bash(gh:*)
+            --max-turns 80
+
+      # O artefato do repositório público pode ser baixado por qualquer pessoa logada, então a
+      # conferência vem antes do upload, e o pacote leva só um commit com a árvore conferida,
+      # sem o histórico do agente. É uma primeira barreira: o script sai do commit que o job
+      # recebeu, mas este runner é o do agente. A conferência que vale é a do job publicar.
+      - name: conferir e empacotar a branch
+        env:
+          BRANCH: fabrica/issue-${{ inputs.issue }}
+        run: |
+          set -eu
+          git show "$GITHUB_SHA:.github/scripts/publicar.cjs" > "$RUNNER_TEMP/publicar.cjs"
+          node "$RUNNER_TEMP/publicar.cjs" empacotar "$BRANCH" "$RUNNER_TEMP/entrega.bundle"
+
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: entrega-issue-${{ inputs.issue }}
+          path: ${{ runner.temp }}/entrega.bundle
+          retention-days: 1
+
+  publicar:
+    needs: executar
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A chave do app fica só neste ambiente, liberado só para a main. O runner próprio nunca a vê.
+    environment: fabrica-publicar
+    permissions:
+      contents: read
+      actions: write # só para apagar o artefato no fim
+    env:
+      BRANCH: fabrica/issue-${{ inputs.issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: entrega-issue-${{ inputs.issue }}
+          path: ${{ runner.temp }}/entrega
+
+      # Roda o script da main contra o pacote: nada que veio do agente é executado.
+      # Só a árvore final é conferida e publicada; os commits do agente ficam para trás.
+      - name: conferir o pacote
+        id: conferir
+        run: node .github/scripts/publicar.cjs conferir "$RUNNER_TEMP/entrega/entrega.bundle" "$BRANCH"
+
+      - name: token do app da fábrica
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.FABRICA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FABRICA_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: identidade do app
+        id: identidade
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          SLUG: ${{ steps.app.outputs.app-slug }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const login = `${process.env.SLUG}[bot]`;
+            const { data } = await github.rest.users.getByUsername({ username: login });
+            core.setOutput('nome', login);
+            core.setOutput('email', `${data.id}+${login}@users.noreply.github.com`);
+
+      # O commit único da fábrica: a árvore conferida, em cima da main ou do que a fábrica já publicou.
+      - name: commit da fábrica
+        id: commit
+        env:
+          GIT_AUTHOR_NAME: ${{ steps.identidade.outputs.nome }}
+          GIT_AUTHOR_EMAIL: ${{ steps.identidade.outputs.email }}
+          GIT_COMMITTER_NAME: ${{ steps.identidade.outputs.nome }}
+          GIT_COMMITTER_EMAIL: ${{ steps.identidade.outputs.email }}
+          TREE: ${{ steps.conferir.outputs.tree }}
+          PARENT: ${{ steps.conferir.outputs.parent }}
+          ISSUE: ${{ inputs.issue }}
+        run: node .github/scripts/publicar.cjs commit "$TREE" "$PARENT" "$ISSUE"
+
+      - name: push
+        env:
+          TOKEN: ${{ steps.app.outputs.token }}
+          SHA: ${{ steps.commit.outputs.sha }}
+        run: |
+          set -eu
+          case "$SHA" in *[!0-9a-f]* | "") echo "SHA inválido"; exit 1 ;; esac
+          [ "${#SHA}" = 40 ] || { echo "SHA inválido"; exit 1; }
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$AUTH"
+          # Sem force: o commit da fábrica sempre continua a branch publicada.
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $AUTH" \
+            push "https://github.com/${GITHUB_REPOSITORY}.git" "$SHA:refs/heads/$BRANCH"
+
+      - name: abrir o PR
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE: ${{ inputs.issue }}
+          ARQUIVOS: ${{ steps.conferir.outputs.arquivos }}
+        with:
+          github-token: ${{ steps.app.outputs.token }}
+          script: |
+            const { textoDoPR } = require('./.github/scripts/publicar.cjs');
+            const { extrair } = require('./.github/scripts/fabrica.cjs');
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const number = Number(process.env.ISSUE);
+            const head = process.env.BRANCH;
+            const abertos = await github.rest.pulls.list({ ...repo, head: `${repo.owner}:${head}`, state: 'open' });
+            if (abertos.data.length) { core.info(`PR já aberto: ${abertos.data[0].html_url}`); return; }
+            const { data: issue } = await github.rest.issues.get({ ...repo, issue_number: number });
+            const comments = await github.paginate(github.rest.issues.listComments, { ...repo, issue_number: number, per_page: 100 });
+            const specs = comments.filter((c) => c.user.login === 'github-actions[bot]').map((c) => extrair('spec', c.body)).filter(Boolean);
+            const { titulo, corpo } = textoDoPR({ issue, spec: specs[specs.length - 1], arquivos: Number(process.env.ARQUIVOS) });
+            const { data: pr } = await github.rest.pulls.create({ ...repo, head, base: 'main', title: titulo, body: corpo });
+            core.info(`PR aberto: ${pr.html_url}`);
+
+      # O pacote não fica guardado depois da publicação, passe ela ou não.
+      - name: apagar o artefato
+        if: always() && needs.executar.outputs.artefato != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ARTEFATO: ${{ needs.executar.outputs.artefato }}
+        with:
+          script: |
+            await github.rest.actions.deleteArtifact({ owner: context.repo.owner, repo: context.repo.repo, artifact_id: Number(process.env.ARTEFATO) });

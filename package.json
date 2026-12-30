@@ -5,7 +5,7 @@
   "engines": { "node": ">=26" },
   "scripts": {
     "build": "turbo run build",
-    "test": "turbo run test && node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs",
+    "test": "turbo run test && node --test .github/scripts/orquestrador.test.cjs .github/scripts/fabrica.test.cjs .github/scripts/entrega.test.cjs .github/scripts/publicar.test.cjs .github/scripts/workflows.test.cjs .claude/hooks/leitura.test.mjs .claude/hooks/guarda.test.mjs",
     "lint": "turbo run lint"
   },
   "devDependencies": {

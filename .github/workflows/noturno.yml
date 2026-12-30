@@ -1,0 +1,76 @@
+name: noturno
+
+# Janela da madrugada: 23h, 1h, 3h e 5h em São Paulo (UTC-3). Uma demanda por vez, a mais antiga da fila.
+on:
+  schedule:
+    - cron: "0 2,4,6,8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  escolher:
+    if: vars.FABRICA_AGENTES == 'ligado'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      issues: read
+    outputs:
+      issue: ${{ steps.fila.outputs.issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - id: fila
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { escolherDaFila } = require('./.github/scripts/entrega.cjs');
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              owner: context.repo.owner, repo: context.repo.repo, state: 'open', labels: 'implementacao', per_page: 100,
+            });
+            const n = escolherDaFila(issues.map((i) => ({ number: i.number, pull_request: i.pull_request, labels: i.labels.map((l) => l.name) })));
+            core.setOutput('issue', n ? String(n) : '');
+            core.info(n ? `próxima da fila: #${n}` : 'fila vazia');
+
+  implementar:
+    needs: escolher
+    if: needs.escolher.outputs.issue != ''
+    uses: ./.github/workflows/implementador.yml
+    with:
+      issue: ${{ needs.escolher.outputs.issue }}
+    secrets:
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      FABRICA_APP_PRIVATE_KEY: ${{ secrets.FABRICA_APP_PRIVATE_KEY }}
+    permissions:
+      contents: read
+      issues: read
+      actions: write
+
+  falha:
+    # Sem este aviso, a issue mais antiga voltaria a cada janela e travaria a fila.
+    needs: [escolher, implementar]
+    if: >-
+      always() && needs.escolher.result == 'success' && needs.escolher.outputs.issue != '' &&
+      (needs.implementar.result == 'failure' || needs.implementar.result == 'cancelled')
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          ISSUE: ${{ needs.escolher.outputs.issue }}
+        with:
+          script: |
+            const { registrarFalhaDaImplementacao } = require('./.github/scripts/entrega.cjs');
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
+            const execucao = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
+            await registrarFalhaDaImplementacao({ github, repo, issue: process.env.ISSUE, execucao });

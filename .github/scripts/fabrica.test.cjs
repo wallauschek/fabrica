@@ -142,3 +142,8 @@ test('spec vai para aguarda-spec com instrução de /aprovar', () => {
   assert.match(r.comentario, /`\/aprovar`/);
   assert.match(r.comentario, /```gherkin/);
 });
+
+test('aviso de falha da implementação manda usar /agora', () => {
+  const t = avisoDeFalha({ etapa: 'implementacao', resultado: 'failure', estado: 'implementacao', execucao: 'x' });
+  assert.match(t, /Comente `\/agora` para tentar de novo/);
+});
