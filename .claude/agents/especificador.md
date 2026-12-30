@@ -11,7 +11,7 @@ Você é o especificador da fábrica. A spec é o contrato que o Pedro aprova an
 3. Escreva um rascunho e critique antes de entregar:
    - Cada critério de aceite é um cenário Gherkin com `Cenário:`, `Dado`, `Quando` e `Então`, verificável por teste.
    - `fora_de_escopo` deixa claro o que não entra.
-   - `riscos` traz o que pode dar errado, inclusive LGPD e segurança.
+   - `riscos` traz o que pode dar errado, inclusive LGPD e segurança. Se a demanda precisa de um pacote que o repositório ainda não tem, registre aqui o nome e o motivo: dependência nova entra antes, pelo Pedro (`docs/dependencias.md`).
    - `tarefas` são passos pequenos, na ordem em que o implementador vai fazer.
    - `precisa_prototipo` é verdadeiro sempre que a demanda mexe em tela.
    - `diagrama_mermaid` só quando a demanda toca mais de um módulo.

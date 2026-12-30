@@ -20,7 +20,7 @@ Qualquer etapa pode ir para `bloqueado`. As etapas `aguarda-*` só avançam com 
 ## Estrutura
 
 ```
-apps/        um app por entrega (a primeira: landing do Pedro)
+apps/        apps; o primeiro é apps/landing, a landing do piloto
 packages/    kit de landing page, MCP da fábrica e utilitários
 .claude/     agentes, skills e hooks (entregas 2 em diante)
 .github/     orquestrador, labels e templates
@@ -37,4 +37,4 @@ docs/setup/  passos que só o Pedro pode fazer
 5. Cockpit: Telegram no n8n e relatório de segunda.
 6. Fábrica completa: MCP inteiro, hooks, harness de avaliação e operador.
 
-Decisões: [docs/adr/0001-arquitetura-da-fabrica.md](docs/adr/0001-arquitetura-da-fabrica.md).
+Decisões: [docs/adr/0001-arquitetura-da-fabrica.md](docs/adr/0001-arquitetura-da-fabrica.md). Dependências novas: [docs/dependencias.md](docs/dependencias.md).
