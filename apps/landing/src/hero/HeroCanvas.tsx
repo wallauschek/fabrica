@@ -1,8 +1,18 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { criarLoop, useReduzirMovimento, useTelaPequena } from '@/animacao';
-import { NUM_PLANOS, avancarCena, cenaEstatica, criarCena, pontoDoPacote, projetar } from './planos';
+import { criarLoop, useFaixaPropria, useReduzirMovimento, useTelaPequena } from '@/animacao';
+import { limiteTitulo } from '@/pontos';
+import {
+  NUM_PLANOS,
+  OPACIDADE_BIT,
+  OPACIDADE_CONTORNO,
+  avancarCena,
+  cenaEstatica,
+  criarCena,
+  pontoDoPacote,
+  projetar,
+} from './planos';
 import type { Cena, Dim, Vista } from './planos';
 
 const CIANO = [53, 214, 232];
@@ -20,7 +30,7 @@ function desenharCena(ctx: CanvasRenderingContext2D, cena: Cena, dim: Dim, v: Vi
     const plano = cena.planos[k];
     // Contorno fino do plano.
     const cantos = [projetar(k, 0, 0, v), projetar(k, 1, 0, v), projetar(k, 1, 1, v), projetar(k, 0, 1, v)];
-    ctx.strokeStyle = `rgba(${SECUNDARIO.join(',')},0.22)`;
+    ctx.strokeStyle = `rgba(${SECUNDARIO.join(',')},${OPACIDADE_CONTORNO})`;
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(cantos[0].x, cantos[0].y);
@@ -35,8 +45,8 @@ function desenharCena(ctx: CanvasRenderingContext2D, cena: Cena, dim: Dim, v: Vi
         const ponto = projetar(k, (c + 0.5) / dim.colunas, (l + 0.5) / dim.linhas, v);
         ctx.fillStyle =
           brilho > 0.04
-            ? `rgba(${CIANO.join(',')},${(0.35 + 0.65 * Math.min(1, brilho)).toFixed(2)})`
-            : `rgba(${SECUNDARIO.join(',')},${v.estreito ? 0.16 : 0.26})`;
+            ? `rgba(${CIANO.join(',')},${(OPACIDADE_BIT + (1 - OPACIDADE_BIT) * Math.min(1, brilho)).toFixed(2)})`
+            : `rgba(${SECUNDARIO.join(',')},${OPACIDADE_BIT})`;
         ctx.fillText(plano.bits[i] ? '1' : '0', ponto.x, ponto.y);
       }
     }
@@ -56,18 +66,20 @@ function desenharCena(ctx: CanvasRenderingContext2D, cena: Cena, dim: Dim, v: Vi
   }
 }
 
-// Planos SYS, API e DATA atrás do texto do hero. É decorativo: o texto não depende dele.
+// Planos SYS, API e DATA do hero: à direita do título no computador e em faixa própria abaixo
+// dos botões em telas menores. É decorativo: o texto não depende dele.
 export function HeroCanvas({ rotulos }: { rotulos: readonly string[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const reduzir = useReduzirMovimento();
   const leve = useTelaPequena();
+  const faixa = useFaixaPropria();
 
   useEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx) return;
     const dim = dimensao(leve);
-    const vista: Vista = { largura: 0, altura: 0, rolagem: 0, mouseX: 0, mouseY: 0, estreito: leve };
+    const vista: Vista = { largura: 0, altura: 0, rolagem: 0, mouseX: 0, mouseY: 0, estreito: faixa, limiteEsquerdo: 0 };
     const alvo = { x: 0, y: 0 };
 
     const medir = () => {
@@ -81,6 +93,7 @@ export function HeroCanvas({ rotulos }: { rotulos: readonly string[] }) {
       ctx.setTransform(escala, 0, 0, escala, 0, 0);
       vista.largura = largura;
       vista.altura = altura;
+      vista.limiteEsquerdo = limiteTitulo(largura);
     };
 
     if (reduzir) {
@@ -129,7 +142,7 @@ export function HeroCanvas({ rotulos }: { rotulos: readonly string[] }) {
       window.removeEventListener('scroll', aoRolar);
       secao.removeEventListener('pointermove', aoMover as EventListener);
     };
-  }, [reduzir, leve, rotulos]);
+  }, [reduzir, leve, faixa, rotulos]);
 
   return <canvas ref={canvasRef} className="hero-canvas" aria-hidden="true" />;
 }

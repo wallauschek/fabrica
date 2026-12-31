@@ -29,14 +29,15 @@ export function Pagina({ conteudo, semAnimacaoA = false, semAnimacaoC = false }:
               ))}
             </ul>
           </nav>
+          {/* Até 640 px o CSS esconde este e mostra o do hero: só um fica exposto por viewport. */}
           <p className="etiqueta topo-status">{topo.disponibilidade}</p>
         </div>
       </header>
 
       <main>
         <section id={hero.id} className="hero" aria-labelledby="hero-titulo">
-          {semAnimacaoA ? null : <HeroCanvas rotulos={hero.planos} />}
           <div className="contorno hero-interno">
+            <p className="etiqueta hero-status">{topo.disponibilidade}</p>
             <h1 id="hero-titulo" className="hero-titulo">
               {hero.titulo}
             </h1>
@@ -50,6 +51,7 @@ export function Pagina({ conteudo, semAnimacaoA = false, semAnimacaoC = false }:
               </a>
             </div>
           </div>
+          {semAnimacaoA ? null : <HeroCanvas rotulos={hero.planos} />}
         </section>
 
         <section id={entrego.id} className="secao" aria-labelledby="entrego-titulo">

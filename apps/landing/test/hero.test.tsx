@@ -8,7 +8,7 @@ import { definirAba, simularCanvas, simularMedia, simularObservador, simularQuad
 import type { ContextoFalso } from './ambiente';
 
 const dim = { colunas: 22, linhas: 6 };
-const vista: Vista = { largura: 1000, altura: 600, rolagem: 0, mouseX: 0, mouseY: 0, estreito: false };
+const vista: Vista = { largura: 1000, altura: 600, rolagem: 0, mouseX: 0, mouseY: 0, estreito: false, limiteEsquerdo: 400 };
 const sequencia = () => {
   let n = 0;
   return () => ((n = (n * 9301 + 49297) % 233280) + 1) / 233281;

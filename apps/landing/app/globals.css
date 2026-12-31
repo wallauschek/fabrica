@@ -14,12 +14,28 @@
   --grade: rgb(147 163 179 / 0.07);
   --fonte-texto: var(--font-texto), 'Space Grotesk', system-ui, sans-serif;
   --fonte-codigo: var(--font-codigo), 'JetBrains Mono', ui-monospace, monospace;
+  /* Altura máxima do topo fixo. As âncoras param abaixo dele (scroll-padding-top). Os
+     limites de largura (640 e 1024 px) são os de src/pontos.ts, conferidos por teste. */
+  --altura-topo: 4rem;
   color-scheme: dark;
+}
+
+/* De 641 a 1023 px o topo pode quebrar em mais linhas: reserva mais espaço. */
+@media (min-width: 641px) {
+  :root {
+    --altura-topo: 7.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  :root {
+    --altura-topo: 4rem;
+  }
 }
 
 html {
   background: var(--fundo);
-  scroll-padding-top: 5rem;
+  scroll-padding-top: calc(var(--altura-topo) + 0.5rem);
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -120,6 +136,44 @@ a {
   color: var(--ciano);
 }
 
+/* Celular: topo em duas linhas (nome, depois os quatro links), até 64 px, sem menu escondido.
+   A disponibilidade sai do topo e aparece no hero. */
+@media (max-width: 640px) {
+  .topo-interno {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    gap: 0;
+    padding-top: 0.25rem;
+    padding-bottom: 0.25rem;
+  }
+
+  .topo-nome {
+    font-size: 15px;
+    line-height: 20px;
+  }
+
+  .menu {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 0 0.5rem;
+    font-size: 15px;
+  }
+
+  .menu a {
+    display: flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 0;
+    line-height: 20px;
+    white-space: nowrap;
+  }
+
+  .topo-status {
+    display: none;
+  }
+}
+
 /* Hero */
 .hero {
   position: relative;
@@ -127,20 +181,50 @@ a {
   overflow: hidden;
 }
 
+/* Abaixo de 1024 px a animação fica em faixa própria (260 px), abaixo dos botões, sem texto por
+   cima. A partir de 1024 px ela cobre o hero e os planos ficam à direita do título. */
 .hero-canvas {
-  position: absolute;
-  inset: 0;
+  position: relative;
   z-index: 0;
+  display: block;
   width: 100%;
-  height: 100%;
+  height: 260px;
   pointer-events: none;
+}
+
+@media (min-width: 1024px) {
+  .hero-canvas {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+  }
 }
 
 .hero-interno {
   position: relative;
   z-index: 1;
   padding-top: clamp(4rem, 12vw, 9rem);
-  padding-bottom: clamp(4rem, 12vw, 9rem);
+  padding-bottom: clamp(2rem, 6vw, 3rem);
+}
+
+@media (min-width: 1024px) {
+  .hero-interno {
+    padding-bottom: clamp(4rem, 12vw, 9rem);
+  }
+}
+
+/* Só até 640 px: no computador a disponibilidade fica no topo. */
+.hero-status {
+  display: none;
+  margin: 0 0 1rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+@media (max-width: 640px) {
+  .hero-status {
+    display: block;
+  }
 }
 
 .hero-titulo {
@@ -151,6 +235,15 @@ a {
   font-weight: 600;
   letter-spacing: -0.02em;
   overflow-wrap: break-word;
+}
+
+/* A partir de 1024 px o título tem no máximo 3.5rem e 650 px de largura (LARGURA_TITULO_PX):
+   os planos ocupam só o espaço à direita dele. */
+@media (min-width: 1024px) {
+  .hero-titulo {
+    max-width: 650px;
+    font-size: 3.5rem;
+  }
 }
 
 .hero-apoio {
