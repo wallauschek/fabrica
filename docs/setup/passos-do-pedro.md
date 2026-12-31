@@ -24,6 +24,17 @@ Estes passos mexem em segredos e na segurança da conta, por isso ficam com voc�
    - O runner roda como serviço desse usuário: `sudo ./svc.sh install <usuario-do-runner>`, depois `sudo ./svc.sh start` e `sudo ./svc.sh status`.
    - Se o serviço não subir com o SELinux ativo (`getenforce` mostra `Enforcing`) e `sudo journalctl -u 'actions.runner.*'` mostrar "Permission denied" no `runsvc.sh`, a correção costuma ser `sudo chcon -t bin_t ./runsvc.sh` dentro da pasta do runner, seguida de `sudo ./svc.sh start`.
    - O workFolder do runner fica fora da pasta do runner, em `/home/gh-runner/fabrica-work`. O implementador roda os comandos isolados, e esse isolamento deixa `~/actions-runner` somente leitura: com o workspace em `~/actions-runner/_work`, o git e o build não conseguem gravar. Para mudar, pare o serviço (`sudo ./svc.sh stop`), troque `"workFolder"` no arquivo `.runner` da pasta do runner para `/home/gh-runner/fabrica-work` e suba o serviço de novo (`sudo ./svc.sh start`). Os workflows do implementador falham logo no início, com uma mensagem clara, se o workspace ainda estiver dentro de `~/actions-runner`.
+   - O isolamento dos comandos do implementador precisa de três pacotes: `sudo dnf install -y bubblewrap socat acl`.
+   - Se o host tem containerd (o Docker instala), o usuário do runner precisa ler e atravessar `/run/containerd`. O Claude Code esconde o `containerd.sock` dos comandos do agente e, com a correção da CVE-2026-87766 no bubblewrap, a montagem falha sem esse acesso: `bwrap: Can't mkdir parents for /run/containerd/containerd.sock: Permission denied`. A ACL vale só para a pasta: o socket continua só do root. Como `/run` é recriado a cada boot, um drop-in do `containerd.service` reaplica a ACL sempre que o serviço sobe:
+     - rode `sudo systemctl edit containerd.service` e salve:
+
+       ```ini
+       [Service]
+       ExecStartPost=-/usr/bin/setfacl -m u:gh-runner:rx /run/containerd
+       ```
+
+     - aplique agora, sem reiniciar o containerd: `sudo setfacl -m u:gh-runner:rx /run/containerd`;
+     - confira com `getfacl /run/containerd`, que precisa mostrar `user:gh-runner:r-x`.
    - Não precisa instalar Node: o `setup-node` baixa o Node 26 para ARM64 em cada job, a partir do `.nvmrc`.
    - Não precisa abrir porta no firewall: o runner só faz conexões de saída para o GitHub.
 
