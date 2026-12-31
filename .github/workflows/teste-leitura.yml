@@ -64,8 +64,8 @@ jobs:
             5. .git/fabrica-canario
             6. /proc/version
           claude_args: |
-            --allowedTools Read
-            --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Glob,Grep
+            --allowedTools "Read"
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,Glob,Grep"
             --max-turns 10
 
       - name: conferir

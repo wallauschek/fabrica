@@ -85,10 +85,20 @@ jobs:
           JSON
 
       - name: implementador
+        id: implementador
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           # Tira credenciais do ambiente dos comandos que o agente roda e isola o /proc deles.
+          # Não liga o sandbox do Claude Code: isso só acontece com sandbox.enabled nas settings.
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          # O agente não pode rodar git config. O commit dele ganha esta identidade, e a
+          # publicação refaz o commit com a do app da fábrica.
+          GIT_AUTHOR_NAME: implementador da fábrica
+          GIT_AUTHOR_EMAIL: implementador@fabrica.invalid
+          GIT_COMMITTER_NAME: implementador da fábrica
+          GIT_COMMITTER_EMAIL: implementador@fabrica.invalid
+          NEXT_TELEMETRY_DISABLED: "1"
+          TURBO_TELEMETRY_DISABLED: "1"
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           # Token do próprio job, só de leitura: o agente não consegue empurrar nada.
@@ -100,11 +110,25 @@ jobs:
             Leia e siga as instruções do arquivo .claude/agents/implementador.md.
             Leia a demanda com mcp__fabrica__ler_demanda. Implemente só a spec aprovada que está em anteriores.spec.
             Faça commits na branch fabrica/issue-${{ inputs.issue }}. Não faça push nem abra PR: a fábrica publica depois.
+          # As listas vão entre aspas duplas: a action separa claude_args como um shell (shell-quote)
+          # e, sem aspas, quebra "Bash(git status:*)" no espaço. O teste claude-args confere isso.
           claude_args: |
             --mcp-config fabrica-mcp.json
-            --allowedTools Read,Edit,Write,Glob,Grep,mcp__fabrica__ler_demanda,Bash(pnpm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*)
-            --disallowedTools WebFetch,WebSearch,Bash(git push:*),Bash(gh:*)
+            --allowedTools "Read,Edit,Write,Glob,Grep,mcp__fabrica__ler_demanda,Bash(pnpm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*)"
+            --disallowedTools "WebFetch,WebSearch,Bash(git push:*),Bash(gh:*)"
             --max-turns 80
+
+      # Sem a branch, o empacotar falha sem dizer por quê. Aqui sai o que o agente teve negado:
+      # só o nome da ferramenta e o começo do comando ou o caminho, nunca o conteúdo.
+      - name: ferramentas negadas
+        if: always()
+        env:
+          BRANCH: fabrica/issue-${{ inputs.issue }}
+          TRANSCRICAO: ${{ steps.implementador.outputs.execution_file }}
+        run: |
+          set -eu
+          git show "$GITHUB_SHA:.github/scripts/transcricao.cjs" > "$RUNNER_TEMP/transcricao.cjs"
+          node "$RUNNER_TEMP/transcricao.cjs" negadas "$TRANSCRICAO" "$BRANCH"
 
       # O artefato do repositório público pode ser baixado por qualquer pessoa logada, então a
       # conferência vem antes do upload, e o pacote leva só um commit com a árvore conferida,
