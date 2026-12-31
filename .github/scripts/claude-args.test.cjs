@@ -107,6 +107,14 @@ test('o implementador recebe as regras de git com espaço e nega push e gh', () 
   for (const r of ['Bash(git push:*)', 'Bash(gh:*)', 'WebFetch', 'WebSearch']) assert.ok(disallowed.includes(r), `falta negar ${r}`);
 });
 
+test('o implementador tem 200 turnos, o mesmo limite do passo que explica a falha, e 45 minutos', () => {
+  const w = workflows.find((x) => x.arquivo === 'implementador.yml');
+  assert.deepStrictEqual(w.texto.match(/^--max-turns .*$/gm), ['--max-turns 200']);
+  const texto = fs.readFileSync(path.join(dir, 'implementador.yml'), 'utf8');
+  assert.match(texto, /MAX_TURNOS: "200"/);
+  assert.match(texto, /executar:\n\s+runs-on: \[self-hosted, fabrica\]\n\s+timeout-minutes: 45\n/);
+});
+
 test('o teste-implementador usa as mesmas listas do implementador', () => {
   const impl = ferramentasDaAction(workflows.find((x) => x.arquivo === 'implementador.yml').texto);
   const teste = ferramentasDaAction(workflows.find((x) => x.arquivo === 'teste-implementador.yml').texto);

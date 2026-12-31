@@ -68,9 +68,10 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           ISSUE: ${{ needs.escolher.outputs.issue }}
+          MOTIVO: ${{ needs.implementar.outputs.motivo }}
         with:
           script: |
             const { registrarFalhaDaImplementacao } = require('./.github/scripts/entrega.cjs');
             const repo = { owner: context.repo.owner, repo: context.repo.repo };
             const execucao = `${context.serverUrl}/${repo.owner}/${repo.repo}/actions/runs/${context.runId}`;
-            await registrarFalhaDaImplementacao({ github, repo, issue: process.env.ISSUE, execucao });
+            await registrarFalhaDaImplementacao({ github, repo, issue: process.env.ISSUE, execucao, motivo: process.env.MOTIVO });

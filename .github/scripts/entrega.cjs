@@ -7,41 +7,59 @@ const MARCA_FALHA = '<!-- fabrica:falha-ci -->';
 // Falha da própria implementação (agente ou publicação), contada à parte das falhas de CI.
 const MARCA_FALHA_EXECUCAO = '<!-- fabrica:falha-execucao -->';
 
+// Motivos que o comentário de falha pode mostrar. O implementador manda só a chave; o texto sai daqui.
+const MOTIVOS_DA_EXECUCAO = {
+  'limite-de-turnos': 'a execução passou do limite de turnos do agente.',
+};
+
+function textoDoMotivo(motivo) {
+  return Object.hasOwn(MOTIVOS_DA_EXECUCAO, String(motivo)) ? `\nMotivo: ${MOTIVOS_DA_EXECUCAO[motivo]}` : '';
+}
+
 function issueDoBranch(ref) {
   const m = BRANCH.exec(String(ref || ''));
   return m ? Number(m[1]) : null;
 }
 
+// O comentário que a fábrica faz ao bloquear, por CI ou por execução. Só vale no começo do comentário:
+// uma triagem ou spec, que o mesmo bot publica com texto do agente, não pode zerar a contagem.
+function ehExcecao(c) {
+  return c.isBot && [MARCA_FALHA, MARCA_FALHA_EXECUCAO].some((m) => String(c.body).startsWith(`${m}\n### Exceção\n`));
+}
+
+// Conta só as falhas depois da última exceção: tirar bloqueado devolve as três tentativas.
+// Os comentários vêm na ordem da API, do mais antigo para o mais novo.
 function contarFalhas(comentarios, marca = MARCA_FALHA) {
-  return comentarios.filter((c) => c.isBot && String(c.body).includes(marca)).length;
+  return comentarios.slice(comentarios.findLastIndex(ehExcecao) + 1)
+    .filter((c) => c.isBot && String(c.body).includes(marca)).length;
 }
 
 // A implementação (agente ou publicação) não terminou. Sem limite, a issue mais antiga
 // voltaria a cada janela da madrugada e travaria a fila; na terceira falha ela vai para bloqueado.
-function decidirFalhaDaImplementacao({ labels, falhasAnteriores, execucao }) {
+function decidirFalhaDaImplementacao({ labels, falhasAnteriores, execucao, motivo }) {
   if (!labels.includes('implementacao')) return null;
   const n = falhasAnteriores + 1;
   if (n >= MAX_FALHAS) {
     return {
       add: ['bloqueado'], remove: ['implementacao', 'agora'].filter((l) => labels.includes(l)),
-      comentario: `${MARCA_FALHA_EXECUCAO}\n### Exceção\nA implementação não terminou ${n} vezes. A última execução: ${execucao}\n\nA demanda parou para não travar a fila e precisa de você. Para tentar de novo, tire \`bloqueado\` e ponha \`implementacao\`.`,
+      comentario: `${MARCA_FALHA_EXECUCAO}\n### Exceção\nA implementação não terminou ${n} vezes. A última execução: ${execucao}${textoDoMotivo(motivo)}\n\nA demanda parou para não travar a fila e precisa de você. Para tentar de novo, tire \`bloqueado\` e ponha \`implementacao\`.`,
     };
   }
   return {
     add: [], remove: [],
-    comentario: `${MARCA_FALHA_EXECUCAO}\n### A implementação não terminou (${n} de ${MAX_FALHAS})\nExecução: ${execucao}\n\nEla volta na próxima janela da madrugada. Comente \`/agora\` para tentar já.`,
+    comentario: `${MARCA_FALHA_EXECUCAO}\n### A implementação não terminou (${n} de ${MAX_FALHAS})\nExecução: ${execucao}${textoDoMotivo(motivo)}\n\nEla volta na próxima janela da madrugada. Comente \`/agora\` para tentar já.`,
   };
 }
 
 // Usado pelo noturno e pelo orquestrador quando o job do implementador falha.
-async function registrarFalhaDaImplementacao({ github, repo, issue, execucao }) {
+async function registrarFalhaDaImplementacao({ github, repo, issue, execucao, motivo }) {
   const { novasLabels, labelNames } = require('./orquestrador.cjs');
   const base = { ...repo, issue_number: Number(issue) };
   const { data } = await github.rest.issues.get(base);
   const comments = await github.paginate(github.rest.issues.listComments, { ...base, per_page: 100 });
   const labels = labelNames(data.labels);
   const r = decidirFalhaDaImplementacao({
-    labels, execucao,
+    labels, execucao, motivo,
     falhasAnteriores: contarFalhas(comments.map((c) => ({ body: c.body, isBot: c.user.login === 'github-actions[bot]' })), MARCA_FALHA_EXECUCAO),
   });
   if (!r) return null;
@@ -122,4 +140,4 @@ async function ultimaFalhaDoCi({ github, repo, branch, limite = 12000 }) {
   }
 }
 
-module.exports = { issueDoBranch, contarFalhas, decidirEntrega, decidirFalhaDaImplementacao, registrarFalhaDaImplementacao, escolherDaFila, ultimaFalhaDoCi, MAX_FALHAS, MARCA_FALHA, MARCA_FALHA_EXECUCAO };
+module.exports = { issueDoBranch, contarFalhas, decidirEntrega, decidirFalhaDaImplementacao, registrarFalhaDaImplementacao, escolherDaFila, ultimaFalhaDoCi, MAX_FALHAS, MARCA_FALHA, MARCA_FALHA_EXECUCAO, MOTIVOS_DA_EXECUCAO };

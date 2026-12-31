@@ -10,6 +10,10 @@ on:
       issue:
         type: string
         required: true
+    outputs:
+      # Chave de uma lista fixa (MOTIVOS_DA_EXECUCAO em entrega.cjs), ou vazio.
+      motivo:
+        value: ${{ jobs.executar.outputs.motivo }}
     secrets:
       CLAUDE_CODE_OAUTH_TOKEN:
         required: true
@@ -28,6 +32,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       artefato: ${{ steps.upload.outputs.artifact-id }}
+      motivo: ${{ steps.motivo.outputs.motivo }}
     permissions:
       contents: read
       issues: read
@@ -124,11 +129,13 @@ jobs:
             Se a guarda bloquear o commit, reescreva a mensagem mais simples e tente de novo.
           # As listas vão entre aspas duplas: a action separa claude_args como um shell (shell-quote)
           # e, sem aspas, quebra "Bash(git status:*)" no espaço. O teste claude-args confere isso.
+          # A action falha quando a execução passa de --max-turns, mesmo que o agente tenha terminado.
+          # O teto real é o timeout do job; este limite só pega um agente em laço.
           claude_args: |
             --mcp-config fabrica-mcp.json
             --allowedTools "Read,Edit,Write,Glob,Grep,mcp__fabrica__ler_demanda,Bash(pnpm:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git switch:*),Bash(git add:*),Bash(git commit:*)"
             --disallowedTools "WebFetch,WebSearch,Bash(git push:*),Bash(gh:*)"
-            --max-turns 80
+            --max-turns 200
 
       # Sem a branch, o empacotar falha sem dizer por quê. Aqui sai o que o agente teve negado:
       # só o nome da ferramenta e o começo do comando ou o caminho, nunca o conteúdo.
@@ -141,6 +148,19 @@ jobs:
           set -eu
           git show "$GITHUB_SHA:.github/scripts/transcricao.cjs" > "$RUNNER_TEMP/transcricao.cjs"
           node "$RUNNER_TEMP/transcricao.cjs" negadas "$TRANSCRICAO" "$BRANCH"
+
+      # Diz ao comentário da issue por que o agente falhou. Sai só uma chave da lista fixa.
+      - name: motivo da falha
+        id: motivo
+        if: always() && steps.implementador.outcome == 'failure'
+        env:
+          TRANSCRICAO: ${{ steps.implementador.outputs.execution_file }}
+          MAX_TURNOS: "200" # o mesmo valor de --max-turns; um teste confere
+        run: |
+          set -eu
+          git show "$GITHUB_SHA:.github/scripts/transcricao.cjs" > "$RUNNER_TEMP/transcricao.cjs"
+          MOTIVO=$(node "$RUNNER_TEMP/transcricao.cjs" motivo "$TRANSCRICAO" "$MAX_TURNOS")
+          case "$MOTIVO" in limite-de-turnos) echo "motivo=$MOTIVO" >> "$GITHUB_OUTPUT" ;; esac
 
       # O artefato do repositório público pode ser baixado por qualquer pessoa logada, então a
       # conferência vem antes do upload, e o pacote leva só um commit com a árvore conferida,

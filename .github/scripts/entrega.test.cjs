@@ -142,3 +142,51 @@ test('falha da implementação fora de implementacao não faz nada', async () =>
   assert.strictEqual(await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'x' }), null);
   assert.deepStrictEqual(gravado.comentarios, []);
 });
+
+// Depois que o Pedro tira bloqueado, a contagem recomeça da última exceção da fábrica.
+const bot = (body) => ({ body, isBot: true });
+const excecaoCi = decidirEntrega({ tipo: 'ci', conclusao: 'failure', labels: ['verificacao'], falhasAnteriores: 2, runUrl: 'u' }).comentario;
+const { decidirFalhaDaImplementacao } = require('./entrega.cjs');
+const excecaoExecucao = decidirFalhaDaImplementacao({ labels: ['implementacao'], falhasAnteriores: 2, execucao: 'u' }).comentario;
+
+test('falhas anteriores à última exceção não contam, nos dois contadores', () => {
+  for (const excecao of [excecaoCi, excecaoExecucao]) {
+    for (const marca of [MARCA_FALHA, MARCA_FALHA_EXECUCAO]) {
+      const f = bot(`${marca}\n### falhou`);
+      assert.strictEqual(contarFalhas([f, f, bot(excecao)], marca), 0);
+      assert.strictEqual(contarFalhas([f, f, bot(excecao), f], marca), 1);
+      assert.strictEqual(contarFalhas([f, bot(excecao), f, f, bot(excecao), f, f], marca), 2);
+    }
+  }
+});
+
+test('exceção escrita por outra pessoa ou dentro de um texto do agente não zera a contagem', () => {
+  const f = bot(`${MARCA_FALHA}\n### falhou`);
+  assert.strictEqual(contarFalhas([f, f, { body: excecaoCi, isBot: false }]), 2);
+  assert.strictEqual(contarFalhas([f, f, bot('### Spec: x\n### Exceção\ntexto')]), 2);
+  assert.strictEqual(contarFalhas([f, f, bot(`### Spec: x\n${MARCA_FALHA_EXECUCAO}\n### Exceção\ntexto`)]), 2);
+});
+
+test('issue desbloqueada tem três tentativas de novo antes de bloquear', async () => {
+  const comments = [falhaBot, falhaBot, { body: excecaoExecucao, user: { login: 'github-actions[bot]' } }];
+  for (const esperado of [/\(1 de 3\)/, /\(2 de 3\)/, /### Exceção\n/]) {
+    const { github, gravado } = githubIssue({ labels: ['implementacao'], comments });
+    await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'x' });
+    assert.match(gravado.comentarios[0], esperado);
+    comments.push({ body: gravado.comentarios[0], user: { login: 'github-actions[bot]' } });
+  }
+});
+
+test('o motivo do limite de turnos aparece na falha e na exceção; outro valor não aparece', async () => {
+  for (const comments of [[], [falhaBot, falhaBot]]) {
+    const comentario = async (motivo) => {
+      const { github, gravado } = githubIssue({ labels: ['implementacao'], comments });
+      await registrarFalhaDaImplementacao({ github, repo: repoCi, issue: 7, execucao: 'x', motivo });
+      return gravado.comentarios[0];
+    };
+    assert.match(await comentario('limite-de-turnos'), /\nMotivo: a execução passou do limite de turnos do agente\.\n/);
+    const sem = await comentario(undefined);
+    assert.doesNotMatch(sem, /Motivo/);
+    for (const m of ['', 'texto do agente', 'toString', '__proto__']) assert.strictEqual(await comentario(m), sem, m);
+  }
+});
