@@ -150,6 +150,12 @@ test('o noturno avisa e conta as falhas da implementação', () => {
   assert.match(jobs.falha, /registrarFalhaDaImplementacao/);
   const orq = jobsDe(fs.readFileSync(path.join(dir, 'orquestrador.yml'), 'utf8'));
   assert.match(orq.falha, /registrarFalhaDaImplementacao/);
+  // O motivo sai do job executar como chave fixa e chega aos dois avisos.
+  const impl = fs.readFileSync(path.join(dir, 'implementador.yml'), 'utf8');
+  assert.match(impl, /motivo:\n\s+value: \$\{\{ jobs\.executar\.outputs\.motivo \}\}/);
+  assert.match(impl, /motivo: \$\{\{ steps\.motivo\.outputs\.motivo \}\}/);
+  assert.match(jobs.falha, /MOTIVO: \$\{\{ needs\.implementar\.outputs\.motivo \}\}[\s\S]*motivo: process\.env\.MOTIVO/);
+  assert.match(orq.falha, /MOTIVO: \$\{\{ needs\.implementacao\.outputs\.motivo \}\}[\s\S]*motivo: process\.env\.MOTIVO/);
 });
 
 test('Node vem do .nvmrc, na versão LTS', () => {

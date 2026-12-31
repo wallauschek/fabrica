@@ -130,6 +130,16 @@ function negadas(transcricao, raiz) {
   return out;
 }
 
+// Por que a execução falhou, para o comentário da issue: uma chave da lista fixa de entrega.cjs, ou ''.
+// A action falha quando num_turns passa do limite, mesmo com subtype success.
+function motivoDaExecucao(transcricao, maxTurnos) {
+  const fim = resultadoFinal(transcricao);
+  if (!fim) return '';
+  const max = Number(maxTurnos);
+  if (fim.subtype === 'error_max_turns' || (max > 0 && Number(fim.num_turns) > max)) return 'limite-de-turnos';
+  return '';
+}
+
 function relatorioDeNegadas(transcricao, raiz, branch) {
   const msgs = mensagens(transcricao);
   const linhas = [`O agente terminou sem a branch ${branch}.`];
@@ -201,7 +211,7 @@ function conferirBranchDoTeste(git, { branch, base, arquivo }) {
   return problemas;
 }
 
-module.exports = { MARCA_DA_GUARDA, PASSOS_DO_TESTE, MOTIVOS, palavra, chamadas, negadas, falhas, motivoDaFalha, exitCode, relatorioDeNegadas, conferirTranscricaoDoTeste, conferirBranchDoTeste };
+module.exports = { MARCA_DA_GUARDA, PASSOS_DO_TESTE, MOTIVOS, palavra, chamadas, negadas, falhas, motivoDaFalha, exitCode, motivoDaExecucao, relatorioDeNegadas, conferirTranscricaoDoTeste, conferirBranchDoTeste };
 
 if (require.main === module) {
   const fs = require('node:fs');
@@ -215,6 +225,8 @@ if (require.main === module) {
     let existe = true;
     try { git(['rev-parse', '--verify', '--quiet', `refs/heads/${branch}^{commit}`]); } catch { existe = false; }
     if (!existe) console.log(relatorioDeNegadas(transcricao, raiz, branch));
+  } else if (modo === 'motivo') {
+    console.log(motivoDaExecucao(transcricao, resto[0]));
   } else if (modo === 'teste') {
     const [branch, base, arquivo] = resto;
     const problemas = conferirTranscricaoDoTeste(transcricao, raiz, { arquivo }).concat(conferirBranchDoTeste(git, { branch, base, arquivo }));
@@ -222,7 +234,7 @@ if (require.main === module) {
     if (problemas.length) process.exit(1);
     console.log('ok: branch criada, arquivo editado, build, lint e testes rodaram e o commit foi feito, sem nenhuma negação');
   } else {
-    console.error('uso: transcricao.cjs negadas <transcrição> <branch> | teste <transcrição> <branch> <base> <arquivo>');
+    console.error('uso: transcricao.cjs negadas <transcrição> <branch> | motivo <transcrição> <máximo de turnos> | teste <transcrição> <branch> <base> <arquivo>');
     process.exit(2);
   }
 }

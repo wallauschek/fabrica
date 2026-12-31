@@ -178,3 +178,26 @@ test('quem termina sem branch vê os comandos que falharam, sem o texto bruto', 
   assert.match(r, /- Bash: pnpm turbo: comando não encontrado, exit code 127/);
   for (const bruto of [segredo, 'fatal', '/home/gh-runner', '/bin/bash']) assert.ok(!r.includes(bruto), `o texto bruto apareceu: ${bruto}`);
 });
+
+test('motivo da execução: só o limite de turnos, como chave fixa', () => {
+  const m = (extra, max = 200) => t.motivoDaExecucao(JSON.stringify([fim(extra)]), max);
+  assert.strictEqual(m({ num_turns: 95 }, 80), 'limite-de-turnos'); // a execução 52962710155 da issue 7
+  assert.strictEqual(m({ num_turns: 80 }, '80'), '');
+  assert.strictEqual(m({ num_turns: 95 }), '');
+  assert.strictEqual(m({ subtype: 'error_max_turns', num_turns: 200 }), 'limite-de-turnos');
+  assert.strictEqual(m({ subtype: 'error_during_execution', result: 'limite-de-turnos' }), '');
+  assert.strictEqual(t.motivoDaExecucao('', 200), '');
+});
+
+test('motivo pela linha de comando, como o workflow chama', () => {
+  const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'motivo-'));
+  try {
+    const arquivo = path.join(pasta, 'saida.json');
+    fs.writeFileSync(arquivo, JSON.stringify([fim({ num_turns: 201 })]));
+    const rodar = (a) => execFileSync(process.execPath, [path.join(__dirname, 'transcricao.cjs'), 'motivo', a, '200'], { encoding: 'utf8' });
+    assert.strictEqual(rodar(arquivo), 'limite-de-turnos\n');
+    assert.strictEqual(rodar(''), '\n');
+  } finally {
+    fs.rmSync(pasta, { recursive: true, force: true });
+  }
+});
