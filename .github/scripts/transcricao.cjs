@@ -1,7 +1,8 @@
 'use strict';
 // Lê a transcrição do agente (o execution_file da claude-code-action: um array de mensagens do SDK)
 // para dois usos:
-// - negadas: quando o implementador termina sem a branch, mostrar no log o que foi negado;
+// - negadas: quando o implementador termina sem a branch, mostrar no log o que foi negado e
+//   os comandos que falharam, com um motivo de uma lista fixa e o exit code;
 // - conferirTeste: o workflow teste-implementador falha se algo foi negado ou um passo não rodou.
 // O log do repositório é público, então nada do que o agente escreveu sai inteiro: só o nome da
 // ferramenta e, quando ajuda, as duas primeiras palavras do comando ou o caminho do arquivo.
@@ -78,6 +79,38 @@ function chamadas(transcricao) {
   return lista;
 }
 
+// Por que um comando falhou, numa lista fixa: o texto da saída nunca vai para o log, que é público.
+const MOTIVOS = [
+  { motivo: 'sandbox não iniciou', padrao: /\bbwrap:|bubblewrap|sandbox (is required|failed|unavailable|could not start|not running)/i },
+  { motivo: 'não é repositório git', padrao: /not a git repository/i },
+  { motivo: 'somente leitura', padrao: /read-only file system|\bEROFS\b/i },
+  { motivo: 'comando não encontrado', padrao: /command not found|: not found\b|\bENOENT\b[^\n]*\bspawn\b/i },
+  { motivo: 'permissão negada', padrao: /permission denied|operation not permitted|\bEACCES\b|\bEPERM\b/i },
+];
+
+function motivoDaFalha(texto) {
+  const t = String(texto || '');
+  const achado = MOTIVOS.find((m) => m.padrao.test(t));
+  return achado ? achado.motivo : 'outro';
+}
+
+// O exit code só sai se for um número; sem ele, "desconhecido".
+function exitCode(texto) {
+  const m = String(texto || '').match(/exit code:?\s*(\d{1,3})\b/i);
+  return m ? m[1] : 'desconhecido';
+}
+
+function falhaDe(c, raiz) {
+  return `${resumoDaChamada(c.nome, c.entrada, raiz)}: ${motivoDaFalha(c.resultado.texto)}, exit code ${exitCode(c.resultado.texto)}`;
+}
+
+// Comandos que terminaram com erro, sem contar os que a guarda bloqueou (esses entram em negadas).
+function falhas(transcricao, raiz) {
+  return chamadas(transcricao)
+    .filter((c) => c.nome === 'Bash' && c.resultado && c.resultado.erro && !c.resultado.texto.includes(MARCA_DA_GUARDA))
+    .map((c) => falhaDe(c, raiz));
+}
+
 function resultadoFinal(transcricao) {
   return mensagens(transcricao).filter((m) => m && m.type === 'result').pop() || null;
 }
@@ -108,6 +141,11 @@ function relatorioDeNegadas(transcricao, raiz, branch) {
     linhas.push(`Ferramentas negadas (${lista.length}):`);
     for (const n of lista) linhas.push(`- ${n.resumo} (${n.origem})`);
   }
+  const erros = falhas(msgs, raiz);
+  if (erros.length) {
+    linhas.push(`Comandos que falharam (${erros.length}):`);
+    for (const e of erros) linhas.push(`- ${e}`);
+  }
   const fim = resultadoFinal(msgs);
   if (fim) linhas.push(`Fim da execução: ${palavra(fim.subtype, 40)}, ${Number(fim.num_turns) || 0} turnos.`);
   return linhas.join('\n');
@@ -131,7 +169,7 @@ function conferirTranscricaoDoTeste(transcricao, raiz, { arquivo }) {
   const lista = chamadas(msgs);
   for (const c of lista) {
     if (c.resultado && c.resultado.erro && !c.resultado.texto.includes(MARCA_DA_GUARDA)) {
-      problemas.push(`terminou com erro: ${resumoDaChamada(c.nome, c.entrada, raiz)}`);
+      problemas.push(`terminou com erro: ${c.nome === 'Bash' ? falhaDe(c, raiz) : resumoDaChamada(c.nome, c.entrada, raiz)}`);
     }
   }
   for (const passo of PASSOS_DO_TESTE) {
@@ -163,7 +201,7 @@ function conferirBranchDoTeste(git, { branch, base, arquivo }) {
   return problemas;
 }
 
-module.exports = { MARCA_DA_GUARDA, PASSOS_DO_TESTE, palavra, chamadas, negadas, relatorioDeNegadas, conferirTranscricaoDoTeste, conferirBranchDoTeste };
+module.exports = { MARCA_DA_GUARDA, PASSOS_DO_TESTE, MOTIVOS, palavra, chamadas, negadas, falhas, motivoDaFalha, exitCode, relatorioDeNegadas, conferirTranscricaoDoTeste, conferirBranchDoTeste };
 
 if (require.main === module) {
   const fs = require('node:fs');

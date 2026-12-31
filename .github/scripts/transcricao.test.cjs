@@ -89,7 +89,7 @@ test('teste-implementador: um passo com erro ou ausente reprova', () => {
   const testes = comErro.findIndex((m) => m.type === 'assistant' && /run test/.test(m.message.content[0].input.command || ''));
   comErro[testes + 1] = res(comErro[testes], 'Exit code 1', true);
   const p = t.conferirTranscricaoDoTeste(comErro, RAIZ, { arquivo: ARQ });
-  assert.ok(p.includes('terminou com erro: Bash: pnpm turbo'));
+  assert.ok(p.includes('terminou com erro: Bash: pnpm turbo: outro, exit code 1'));
   assert.ok(p.includes('não rodou sem erro: testes da landing'));
 
   const semEdit = rotinaCompleta().filter((m) => !(m.type === 'assistant' && m.message.content[0].name === 'Edit'));
@@ -146,4 +146,35 @@ test('negadas pela linha de comando: só fala quando a branch não existe', () =
   assert.match(rodar(), /- Bash: git switch \(permissão\)/);
   git(['branch', 'fabrica/issue-7']);
   assert.strictEqual(rodar(), '');
+});
+
+test('o motivo de cada falha sai de uma lista fixa, com o exit code', () => {
+  const casos = [
+    ['Exit code 128\nfatal: not a git repository (or any of the parent directories): .git', 'não é repositório git', '128'],
+    ["Exit code 1\nerror: unable to create file 'x': Read-only file system", 'somente leitura', '1'],
+    ['Exit code 127\n/bin/bash: line 1: pnpm: command not found', 'comando não encontrado', '127'],
+    ['Exit code 1\nEACCES: permission denied, open /home/gh-runner/x', 'permissão negada', '1'],
+    ['bwrap: Creating new namespace failed: Operation not permitted', 'sandbox não iniciou', 'desconhecido'],
+    ['Exit code 2\nalgo inesperado', 'outro', '2'],
+  ];
+  for (const [texto, motivo, codigo] of casos) {
+    assert.strictEqual(t.motivoDaFalha(texto), motivo, texto);
+    assert.strictEqual(t.exitCode(texto), codigo, texto);
+  }
+  assert.ok(t.MOTIVOS.map((m) => m.motivo).concat('outro').every((m) => ['não é repositório git', 'somente leitura', 'comando não encontrado', 'permissão negada', 'sandbox não iniciou', 'outro'].includes(m)));
+});
+
+test('quem termina sem branch vê os comandos que falharam, sem o texto bruto', () => {
+  const segredo = 'ghp_' + 'b'.repeat(36);
+  const transcricao = [
+    ...par('Bash', { command: 'git switch -c fabrica/issue-7' }, `Exit code 128\nfatal: not a git repository: /home/gh-runner/.git ${segredo}`, true),
+    ...par('Bash', { command: 'pnpm turbo run build' }, 'Exit code 127\n/bin/bash: pnpm: command not found', true),
+    fim(),
+  ];
+  const r = t.relatorioDeNegadas(transcricao, RAIZ, 'fabrica/issue-7');
+  assert.match(r, /Nenhuma ferramenta foi negada/);
+  assert.match(r, /Comandos que falharam \(2\):/);
+  assert.match(r, /- Bash: git switch: não é repositório git, exit code 128/);
+  assert.match(r, /- Bash: pnpm turbo: comando não encontrado, exit code 127/);
+  for (const bruto of [segredo, 'fatal', '/home/gh-runner', '/bin/bash']) assert.ok(!r.includes(bruto), `o texto bruto apareceu: ${bruto}`);
 });
