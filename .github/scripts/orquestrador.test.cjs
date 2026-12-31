@@ -265,3 +265,12 @@ test('run avisa o comando que se perdeu na fila e marca com a reação de descar
   assert.match(gravado.comentarios[0], /`\/aprovar`/);
   assert.deepStrictEqual(gravado.reacoes, [[5, DESCARTADO], [6, VISTO]]);
 });
+
+test('/agora em aguarda-spec avisa que falta /aprovar e não muda nada', () => {
+  for (const agentes of [true, false]) {
+    const r = decide({ ...base, agentes, kind: 'comment', body: '/agora', labels: ['aguarda-spec'] });
+    assert.ok(semEfeito(r));
+    assert.match(r.aviso, /\/aprovar/);
+    assert.match(r.aviso, /Não antecipei/);
+  }
+});

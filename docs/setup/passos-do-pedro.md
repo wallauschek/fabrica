@@ -38,8 +38,10 @@ Estes passos mexem em segredos e na segurança da conta, por isso ficam com voc�
    - Nesse ambiente, crie o segredo `FABRICA_APP_PRIVATE_KEY` com o conteúdo inteiro do `.pem`, e a variável `FABRICA_APP_CLIENT_ID` com o Client ID. Não crie esses dois como segredo ou variável do repositório: só o ambiente garante que a chave chega apenas ao job de publicação, num runner do GitHub, e nunca ao runner da VPS.
    - Apague o `.pem` do computador depois de salvar o segredo. Se perder, gere outra chave na página do app.
 
-9. **Ligar os agentes.** Depois dos passos 5 a 8, em Settings → Secrets and variables → Actions → Variables, crie a variável `FABRICA_AGENTES` com o valor `ligado`. Sem ela, o orquestrador só aplica `/aprovar`, `/agora` e o fechamento da issue: comentários comuns não trocam label e nenhum agente roda, então nada fica preso esperando um runner.
+9. **Testar o implementador.** Abra Actions → teste-implementador → Run workflow. No runner da VPS e com a mesma configuração do implementador, o agente cria uma branch local, edita o `apps/landing/README.md`, roda build, lint e testes da landing e faz commit. Nada é publicado e nenhuma issue é tocada. O passo "conferir" precisa ficar verde. Se ele falhar, o log mostra cada ferramenta negada ou passo com erro. Rode de novo sempre que mudar `.claude/implementador.settings.json`, as listas de ferramentas do `implementador.yml` ou o runner, antes do próximo `/agora`. Esse teste também gasta uma conversa curta da assinatura.
+
+10. **Ligar os agentes.** Depois dos passos 5 a 9, em Settings → Secrets and variables → Actions → Variables, crie a variável `FABRICA_AGENTES` com o valor `ligado`. Sem ela, o orquestrador só aplica `/aprovar`, `/agora` e o fechamento da issue: comentários comuns não trocam label e nenhum agente roda, então nada fica preso esperando um runner.
 
 ## Entrega 5
 
-10. **Bot do Telegram.** Crie o bot com o @BotFather e guarde o token como credencial no n8n.
+11. **Bot do Telegram.** Crie o bot com o @BotFather e guarde o token como credencial no n8n.
