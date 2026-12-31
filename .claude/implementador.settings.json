@@ -2,7 +2,6 @@
   "permissions": {
     "blockReadsOutsideWorkingDirectories": true,
     "deny": [
-      "Read(./.git/**)",
       "Read(//proc/**)",
       "Read(//sys/**)",
       "Read(~/.*)",
@@ -31,6 +30,12 @@
       "allowedDomains": [
         "fonts.googleapis.com",
         "fonts.gstatic.com"
+      ]
+    },
+    "filesystem": {
+      "allowRead": [
+        "~/setup-pnpm",
+        "~/fabrica-work/_tool"
       ]
     }
   }

@@ -39,6 +39,15 @@ jobs:
       FABRICA_SAIDA_DIR: ${{ github.workspace }}/fabrica-saida
       ISSUE: ${{ inputs.issue }}
     steps:
+      # Com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, o Claude Code monta ~/actions-runner como somente
+      # leitura para os comandos do agente. Um workspace ali deixa o git e o build sem escrita.
+      - name: workspace fora de ~/actions-runner
+        run: |
+          case "$GITHUB_WORKSPACE/" in
+            "$HOME/actions-runner/"*)
+              echo "::error::O workspace ($GITHUB_WORKSPACE) está dentro de ~/actions-runner, que o isolamento do Claude Code deixa somente leitura. Mude o workFolder do runner para ~/fabrica-work (passo 6 do guia)."
+              exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -89,7 +98,8 @@ jobs:
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
         env:
           # Tira credenciais do ambiente dos comandos que o agente roda e isola o /proc deles.
-          # Não liga o sandbox do Claude Code: isso só acontece com sandbox.enabled nas settings.
+          # No Linux, isso roda os comandos do agente isolados com bubblewrap, com as regras de
+          # leitura e escrita do sandbox (ver ADR 0003).
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           # O agente não pode rodar git config. O commit dele ganha esta identidade, e a
           # publicação refaz o commit com a do app da fábrica.

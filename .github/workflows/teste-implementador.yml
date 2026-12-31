@@ -27,6 +27,15 @@ jobs:
       BRANCH: fabrica/teste-implementador-${{ github.run_id }}
       ARQUIVO: apps/landing/README.md
     steps:
+      # Com CLAUDE_CODE_SUBPROCESS_ENV_SCRUB, o Claude Code monta ~/actions-runner como somente
+      # leitura para os comandos do agente. Um workspace ali deixa o git e o build sem escrita.
+      - name: workspace fora de ~/actions-runner
+        run: |
+          case "$GITHUB_WORKSPACE/" in
+            "$HOME/actions-runner/"*)
+              echo "::error::O workspace ($GITHUB_WORKSPACE) está dentro de ~/actions-runner, que o isolamento do Claude Code deixa somente leitura. Mude o workFolder do runner para ~/fabrica-work (passo 6 do guia)."
+              exit 1 ;;
+          esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

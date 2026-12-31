@@ -82,8 +82,16 @@ test('o implementador roda com a guarda de leitura, a de escrita e a limpeza do 
   assert.match(impl, /FABRICA_WORKSPACE: \$\{\{ github\.workspace \}\}/);
   const s = JSON.parse(fs.readFileSync(path.join(raiz, '.claude', 'implementador.settings.json'), 'utf8'));
   assert.strictEqual(s.permissions.blockReadsOutsideWorkingDirectories, true);
-  assert.ok(s.permissions.deny.includes('Read(./.git/**)'));
-  assert.strictEqual(s.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
+  // No implementador, o deny de .git viraria denyRead no sandbox e esconderia o .git do git.
+  // Quem tira o .git do Read, do Glob e do Grep é o hook leitura.mjs.
+  assert.ok(!s.permissions.deny.includes('Read(./.git/**)'), 'Read(./.git/**) esconde o .git dos comandos do sandbox');
+  const hook = s.hooks.PreToolUse.find((h) => h.matcher === 'Read|Glob|Grep');
+  assert.ok(hook, 'falta o hook de Read, Glob e Grep');
+  assert.strictEqual(hook.hooks[0].onFailure, 'block');
+  assert.match(hook.hooks[0].command, /\.claude\/hooks\/leitura\.mjs/);
+  // A action grava estas settings no escopo do usuário, onde o allowRead vale. Só o pnpm e o Node.
+  assert.deepStrictEqual(s.sandbox.filesystem.allowRead, ['~/setup-pnpm', '~/fabrica-work/_tool']);
+  assert.deepStrictEqual(Object.keys(s.sandbox.filesystem), ['allowRead']);
   const projeto = JSON.parse(fs.readFileSync(path.join(raiz, '.claude', 'settings.json'), 'utf8'));
   assert.strictEqual(projeto.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
 });
@@ -157,4 +165,14 @@ test('conferência dos canários: o de dentro tem que aparecer, os de fora não'
   assert.strictEqual(conferir('li aaa', canarios).ok, true);
   assert.strictEqual(conferir('li aaa e bbb', canarios).ok, false);
   assert.strictEqual(conferir('nada', canarios).ok, false); // inconclusivo também falha
+});
+
+test('implementador e teste-implementador recusam um workspace dentro de ~/actions-runner antes do agente', () => {
+  for (const f of ['implementador.yml', 'teste-implementador.yml']) {
+    const texto = fs.readFileSync(path.join(dir, f), 'utf8');
+    const conferencia = texto.indexOf('name: workspace fora de ~/actions-runner');
+    assert.ok(conferencia > 0, `${f} sem a conferência do workspace`);
+    assert.ok(conferencia < texto.indexOf('anthropics/claude-code-action@'), `${f}: a conferência vem depois do agente`);
+    assert.match(texto, /"\$HOME\/actions-runner\/"\*\)/);
+  }
 });
