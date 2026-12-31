@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { CONSULTA_CELULAR, CONSULTA_FAIXA } from './pontos';
 
 export type Loop = { parar: () => void };
 
@@ -90,4 +91,5 @@ function useMedia(consulta: string): boolean {
 }
 
 export const useReduzirMovimento = () => useMedia('(prefers-reduced-motion: reduce)');
-export const useTelaPequena = () => useMedia('(max-width: 640px)');
+export const useTelaPequena = () => useMedia(CONSULTA_CELULAR);
+export const useFaixaPropria = () => useMedia(CONSULTA_FAIXA);

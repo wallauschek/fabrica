@@ -36,7 +36,8 @@ describe('Pagina estática', () => {
   it('mostra topo, rodapé e disponibilidade', () => {
     render(<Pagina conteudo={conteudo} />);
     expect(screen.getByText('Pedro Wallauschek')).toBeTruthy();
-    expect(screen.getByText('Disponível para projetos selecionados')).toBeTruthy();
+    // Uma no topo e outra no hero: o CSS deixa só uma visível por viewport.
+    expect(screen.getAllByText('Disponível para projetos selecionados')).toHaveLength(2);
     expect(screen.getByText('© 2026 Pedro Wallauschek')).toBeTruthy();
     expect(screen.getByText('Rio de Janeiro, Brasil')).toBeTruthy();
   });

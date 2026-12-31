@@ -1,9 +1,17 @@
 // Apoio dos testes: o jsdom não tem matchMedia, IntersectionObserver nem Canvas de verdade.
 import { vi } from 'vitest';
 
-export function simularMedia(opcoes: { reduzir?: boolean; pequena?: boolean } = {}) {
+// pequena: até 640 px (versão leve). faixa: abaixo de 1024 px (padrão: igual a pequena).
+export function simularMedia(opcoes: { reduzir?: boolean; pequena?: boolean; faixa?: boolean } = {}) {
+  const faixa = opcoes.faixa ?? !!opcoes.pequena;
   vi.stubGlobal('matchMedia', (consulta: string) => ({
-    matches: consulta.includes('prefers-reduced-motion') ? !!opcoes.reduzir : consulta.includes('max-width') ? !!opcoes.pequena : false,
+    matches: consulta.includes('prefers-reduced-motion')
+      ? !!opcoes.reduzir
+      : consulta.includes('max-width: 640px')
+        ? !!opcoes.pequena
+        : consulta.includes('max-width: 1023px')
+          ? faixa
+          : false,
     media: consulta,
     addEventListener: () => {},
     removeEventListener: () => {},
