@@ -92,6 +92,8 @@ test('o implementador roda com a guarda de leitura, a de escrita e a limpeza do 
   // A action grava estas settings no escopo do usuário, onde o allowRead vale. Só o pnpm e o Node.
   assert.deepStrictEqual(s.sandbox.filesystem.allowRead, ['~/setup-pnpm', '~/fabrica-work/_tool']);
   assert.deepStrictEqual(Object.keys(s.sandbox.filesystem), ['allowRead']);
+  // Sem isto, o Claude Code pede "Co-Authored-By: ... <e-mail>" no commit, e a guarda barra o < e o >.
+  assert.deepStrictEqual(s.attribution, { commit: '', pr: '' });
   const projeto = JSON.parse(fs.readFileSync(path.join(raiz, '.claude', 'settings.json'), 'utf8'));
   assert.strictEqual(projeto.hooks.PreToolUse[0].hooks[0].onFailure, 'block');
 });
