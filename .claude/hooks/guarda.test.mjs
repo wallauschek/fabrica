@@ -50,6 +50,18 @@ test('git status e diff comuns passam', () => {
   assert.equal(avaliar(bash('git add apps/landing'), raiz), null);
 });
 
+// O commit do implementador: uma linha, um -m só. A assinatura padrão do Claude Code tem < e >.
+test('commit simples passa', () => {
+  assert.equal(avaliar(bash('git commit -m "Test the implementer permissions"'), raiz), null);
+});
+test('commit com Co-Authored-By é bloqueado, em heredoc e em um segundo -m', () => {
+  const assunto = 'Test the implementer permissions';
+  const assinatura = 'Co-Authored-By: Claude <noreply@anthropic.com>';
+  const heredoc = `git commit -m "$(cat <<'EOF'\n${assunto}\n\n${assinatura}\nEOF\n)"`;
+  const segundoM = `git commit -m "${assunto}" -m "${assinatura}"`;
+  for (const c of [heredoc, segundoM]) assert.match(avaliar(bash(c), raiz), /não são permitidos/, c);
+});
+
 // Pendência 3 do PR #4: configuração do Claude Code e do pnpm, em qualquer pasta.
 test('configuração do Claude Code e do pnpm é protegida em qualquer pasta', () => {
   for (const p of ['.mcp.json', 'apps/landing/.mcp.json', '.npmrc', 'apps/landing/.npmrc', 'pnpm-workspace.yaml', 'apps/landing/CLAUDE.md', 'CLAUDE.local.md', 'apps/landing/CLAUDE.local.md', 'apps/landing/.claude/settings.json', 'apps/landing/.CLAUDE/agents/a.md']) {

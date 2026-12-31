@@ -120,6 +120,8 @@ jobs:
             Leia e siga as instruções do arquivo .claude/agents/implementador.md.
             Leia a demanda com mcp__fabrica__ler_demanda. Implemente só a spec aprovada que está em anteriores.spec.
             Faça commits na branch fabrica/issue-${{ inputs.issue }}. Não faça push nem abra PR: a fábrica publica depois.
+            Faça cada commit com um único git commit -m "mensagem", em uma linha, sem assinatura, sem heredoc e sem os caracteres ; & | ` $ < >.
+            Se a guarda bloquear o commit, reescreva a mensagem mais simples e tente de novo.
           # As listas vão entre aspas duplas: a action separa claude_args como um shell (shell-quote)
           # e, sem aspas, quebra "Bash(git status:*)" no espaço. O teste claude-args confere isso.
           claude_args: |
